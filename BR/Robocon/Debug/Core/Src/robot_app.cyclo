@@ -1,0 +1,10 @@
+../Core/Src/robot_app.c:45:13:SignalAlert	1
+../Core/Src/robot_app.c:52:13:SendMotionStop	3
+../Core/Src/robot_app.c:71:6:RobotApp_Init	1
+../Core/Src/robot_app.c:88:16:QueueControlItem	5
+../Core/Src/robot_app.c:110:9:RobotApp_QueueControl	1
+../Core/Src/robot_app.c:115:9:RobotApp_QueueServo	1
+../Core/Src/robot_app.c:120:13:HandleStepperClimb	6
+../Core/Src/robot_app.c:156:16:DispatchActuatorCommand	3
+../Core/Src/robot_app.c:186:13:ProcessControl	17
+../Core/Src/robot_app.c:293:6:RobotApp_Task	10

@@ -1,0 +1,5 @@
+../Core/Src/io_manager.c:127:6:IO_Manager_Init	1
+../Core/Src/io_manager.c:137:9:IO_IsValid	3
+../Core/Src/io_manager.c:154:15:IO_Read	3
+../Core/Src/io_manager.c:174:19:IO_Write	3
+../Core/Src/io_manager.c:198:19:IO_Toggle	3

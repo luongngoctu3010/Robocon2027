@@ -1,0 +1,7 @@
+../Core/Src/udp.c:19:13:WriteLE32	1
+../Core/Src/udp.c:27:13:UDP_ControlReceive	6
+../Core/Src/udp.c:65:13:UDP_ServoReceive	6
+../Core/Src/udp.c:100:6:UDP_Manager_Init	5
+../Core/Src/udp.c:133:6:UDP_Manager_RememberPeer	2
+../Core/Src/udp.c:142:6:UDP_Manager_SendStatus	6
+../Core/Src/udp.c:169:6:UDP_Manager_SendEncoderTelemetry	7

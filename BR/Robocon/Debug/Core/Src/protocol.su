@@ -1,0 +1,4 @@
+../Core/Src/protocol.c:4:17:ReadLE16	16	static
+../Core/Src/protocol.c:9:9:Protocol_ParseMotion	40	static
+../Core/Src/protocol.c:45:9:Protocol_ParseServoAngle	32	static
+../Core/Src/protocol.c:67:19:Protocol_ParseTextCommand	24	static
