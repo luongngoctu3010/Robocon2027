@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""BR Robocon2027: tự quét MG995, tìm earth_red, rồi tiếp cận cách 80 cm.
+"""BR Robocon2027 mission entry point.
 
-Chạy trong br_env:
-    source ~/br_env/bin/activate
-    python3 /home/codientu/Robocon/Robocon.py
+Edit ``STRATEGY`` below to change the match order. Runtime setup and readiness
+checks are kept outside the editable tactic list.
 
 Q/ESC hoặc Ctrl+C: dừng bánh và thoát.
 """
@@ -12,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
 from pathlib import Path
 import socket
 import sys
@@ -66,6 +64,12 @@ FULL_STEER_DEG = 25.0
 TURN_ONLY_DEG = 15.0
 SLOW_RANGE_M = 0.8
 VISION_MAX_AGE_SECONDS = 0.5
+BR_ROS_ROOT = ROOT / "ros2_ws"
+BR_WAYPOINTS = BR_ROS_ROOT / "src" / "br_navigation" / "config" / "waypoints.yaml"
+BR_NAV2_PARAMS = BR_ROS_ROOT / "src" / "br_navigation" / "config" / "nav2_params.yaml"
+STM32_ACTUATOR_HEADER = Path(
+    "/home/codientu/STM32CubeIDE/workspace_2.2.0/Robocon/Core/Inc/actuator.h"
+)
 
 CMD_GAP_EARTH = b"GAP_EARTH"
 CMD_GAP_SKY = b"GAP_SKY"
@@ -75,6 +79,85 @@ CMD_THA_SKY = b"THA_SKY"
 CMD_THA_MUSTIKA = b"THA_MUSTIKA"
 CMD_NANG_THAN = b"NANG_THAN"
 CMD_LEO_CAU_THANG = b"LEO_CAU_THANG"
+
+# ============================================================================
+# CHIEN THUAT DUOC CHINH SUA O DAY
+# Moi dong gom (mo ta ngan, lenh). Sua thu tu cac dong nay de doi chien thuat.
+#
+# CU PHAP LENH THAM KHAO (hien la mo ta ke hoach, chua tu dong dispatch full):
+#   NAV2:waypoint_ramp_entry       -> Nav2/A* di toi dau doc len L1
+#   NAV2:waypoint_transfer         -> Nav2/A* di den Transfer Area
+#   NAV2:waypoint_l1_earth_staging -> di toi diem dat Earth L1
+#   STM32:GAP_EARTH                -> gui lenh gap Earth qua UDP/5005
+#   STM32:GAP_SKY                  -> gui lenh gap Sky qua UDP/5005
+#   STM32:GAP_MUSTIKA              -> gui lenh gap Mustika qua UDP/5005
+#   STM32:THA_EARTH / THA_SKY / THA_MUSTIKA -> lenh tha vat tuong ung
+#   STM32:NANG_THAN / LEO_CAU_THANG -> lenh stepper; chi dung sau khi commissioning
+#   WAIT:...                       -> cho vision/limit/feedback xac nhan, khong phai lenh UDP
+# ============================================================================
+STRATEGY = [
+    ("Len L1 theo doc do", "NAV2:waypoint_ramp_entry"),
+    ("Den Transfer Area", "NAV2:waypoint_transfer"),
+    ("Cho TR dua Earth", "WAIT:earth_red"),
+    ("Gap Earth", "STM32:GAP_EARTH"),
+    ("Den diem dat Earth L1", "NAV2:waypoint_l1_earth_staging"),
+    ("Tha Earth", "STM32:THA_EARTH"),
+    ("Ve Transfer Area", "NAV2:waypoint_transfer"),
+    ("Cho TR dua Earth va Sky", "WAIT:earth_red+sky"),
+    ("Gap Earth va Sky", "STM32:GAP_EARTH+GAP_SKY"),
+    ("Den Tower 1", "NAV2:waypoint_tower1"),
+    ("Xep Earth, Earth, Sky", "STM32:THA_EARTH+THA_EARTH+THA_SKY"),
+    ("Den Transfer Area nhan Earth", "NAV2:waypoint_transfer"),
+    ("Gap Earth", "STM32:GAP_EARTH"),
+    ("Den diem dat Earth L2", "NAV2:waypoint_l2_earth_staging"),
+    ("Tha Earth", "STM32:THA_EARTH"),
+    ("Ve Transfer Area", "NAV2:waypoint_transfer"),
+    ("Cho TR dua Earth va Sky", "WAIT:earth_red+sky"),
+    ("Gap Earth va Sky", "STM32:GAP_EARTH+GAP_SKY"),
+    ("Den Tower 2", "NAV2:waypoint_tower2"),
+    ("Xep Earth, Earth, Sky", "STM32:THA_EARTH+THA_EARTH+THA_SKY"),
+    ("Ve Transfer Area sau khi xac nhan 2 Tower", "NAV2:waypoint_transfer"),
+    ("Cho TR dua Mustika", "WAIT:mustika"),
+    ("Gap Mustika", "STM32:GAP_MUSTIKA"),
+    ("Den tru trung tam L2", "NAV2:waypoint_central_pillar"),
+    ("Tha Mustika", "STM32:THA_MUSTIKA"),
+]
+
+# Cau hinh model dung cho preflight, tach khoi danh sach chien thuat.
+VISION_ASSETS = {
+    "earth": {"class": "earth_red", "weights": "br_robot/br_vision/earth_red.pt"},
+    "sky": {"class": "sky_blue", "weights": "br_robot/br_vision/models/sky.pt"},
+    "mustika": {"class": "mustika", "weights": "br_robot/br_vision/models/mustika.pt"},
+    "stairs": {"class": "stairs", "weights": "br_robot/br_vision/models/stairs.pt"},
+    "block_placement": {"class": "block_placement_area",
+                         "weights": "br_robot/br_vision/models/block_placement.pt"},
+}
+
+FULL_MISSION_EXECUTOR_IMPLEMENTED = False
+MULTI_MODEL_INFERENCE_IMPLEMENTED = False
+
+
+def print_strategy() -> None:
+    """Print only the simple editable tactic list; no hardware is contacted."""
+    for index, (description, command) in enumerate(STRATEGY, start=1):
+        print(f"{index:02d}. {description} -> {command}")
+
+
+def validate_strategy_plan() -> list[str]:
+    """Check editable strategy data before any device or camera is opened."""
+    errors = []
+    if not STRATEGY:
+        return ["Danh sach chien thuat dang rong"]
+    for index, step in enumerate(STRATEGY, start=1):
+        if not isinstance(step, tuple) or len(step) != 2:
+            errors.append(f"Buoc {index}: can co dang (mo ta, lenh)")
+            continue
+        description, command = step
+        if not isinstance(description, str) or not description.strip():
+            errors.append(f"Buoc {index}: thieu mo ta")
+        if not isinstance(command, str) or not command.startswith(("NAV2:", "STM32:", "WAIT:")):
+            errors.append(f"Buoc {index}: lenh phai bat dau NAV2:, STM32: hoac WAIT:")
+    return errors
 
 
 def send_stm32_command(
@@ -238,7 +321,11 @@ def motion_for_target(detection, pan_angle_deg: int, near_frames: int):
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="BR Robocon2027: quet MG995, tim earth_red, tu dong den cach 80 cm")
+    parser = argparse.ArgumentParser(description="BR Robocon2027 autonomous strategy runner")
+    parser.add_argument(
+        "--mode", choices=("full", "earth-approach"), default="full",
+        help="full: full match strategy (default); earth-approach: Earth approach test only",
+    )
     parser.add_argument("--config", default=str(VISION_DIR / "config.yaml"))
     parser.add_argument("--source", default="0", help="so camera mau Astra")
     parser.add_argument("--openni-path", default=None)
@@ -247,6 +334,10 @@ def parse_args(argv=None):
     parser.add_argument("--servo-port", type=int, default=SERVO_PORT)
     parser.add_argument("--status-port", type=int, default=STATUS_PORT)
     parser.add_argument("--dry-run", action="store_true", help="khong gui lenh servo hoac banh")
+    parser.add_argument("--show-strategy", action="store_true",
+                        help="in ke hoach tran tu Robocon.py; khong mo camera/network")
+    parser.add_argument("--preflight-only", action="store_true",
+                        help="kiem tra model/config/waypoint offline, khong mo camera/network")
     return parser.parse_args(argv)
 
 
@@ -261,14 +352,87 @@ def open_status_socket(port: int):
         raise RuntimeError(f"Khong the mo kenh trang thai UDP/{port}: {exc}") from exc
 
 
+def full_strategy_blockers(detector: BlockDetector) -> list[str]:
+    """Reject full-mission start until the actual model and control paths exist."""
+    blockers = []
+    blockers.extend(validate_strategy_plan())
+    model_names = ({str(name).lower() for name in detector.names.values()}
+                   if isinstance(detector.names, dict)
+                   else {str(name).lower() for name in detector.names})
+    earth_class = VISION_ASSETS["earth"]["class"]
+    if earth_class not in model_names:
+        blockers.append(f"Earth checkpoint khong co lop {earth_class}")
+    missing_weights = []
+    for name, asset in VISION_ASSETS.items():
+        weights = ROOT / asset["weights"]
+        if not weights.is_file():
+            missing_weights.append(f"{name}: {weights}")
+    if missing_weights:
+        blockers.append("Thieu checkpoint model rieng: " + "; ".join(missing_weights))
+    if not MULTI_MODEL_INFERENCE_IMPLEMENTED:
+        blockers.append("Robocon.py chua ghep inference tu cac model rieng thanh mot bo detector")
+    if not detector.geometry_calibrated:
+        blockers.append("br_vision/config.yaml chua xac nhan calibration depth/RGB va camera mount")
+
+    if not BR_WAYPOINTS.is_file():
+        blockers.append(f"Thieu waypoint file: {BR_WAYPOINTS}")
+    else:
+        try:
+            waypoint_doc = yaml.safe_load(BR_WAYPOINTS.read_text(encoding="utf-8")) or {}
+            parameters = waypoint_doc.get("br_waypoint_navigator", {}).get("ros__parameters", {})
+            required = (
+                "waypoint_ramp_entry", "waypoint_transfer", "waypoint_l1_earth_staging",
+                "waypoint_tower1", "waypoint_l2_earth_staging", "waypoint_tower2",
+                "waypoint_central_pillar",
+            )
+            unset = [key for key in required if len(parameters.get(key, [])) != 3]
+            if unset:
+                blockers.append("Waypoint map-frame chua do: " + ", ".join(unset))
+        except (OSError, ValueError, TypeError) as exc:
+            blockers.append(f"Khong doc duoc waypoint file: {exc}")
+    if not BR_NAV2_PARAMS.is_file():
+        blockers.append(f"Thieu Nav2 params: {BR_NAV2_PARAMS}")
+    else:
+        try:
+            nav2_doc = yaml.safe_load(BR_NAV2_PARAMS.read_text(encoding="utf-8")) or {}
+            planner = (nav2_doc.get("planner_server", {}).get("ros__parameters", {})
+                       .get("GridBased", {}).get("plugin"))
+            if planner != "nav2_smac_planner::SmacPlanner2D":
+                blockers.append("Nav2 planner phai la SmacPlanner2D (A*)")
+            safety = nav2_doc.get("br_navigation_safety", {}).get("ros__parameters", {})
+            required_safety = ("robot_footprint_confirmed", "localization_and_tf_confirmed",
+                               "lidar_scan_confirmed", "velocity_bridge_and_estop_confirmed")
+            unconfirmed = [name for name in required_safety if safety.get(name) is not True]
+            if unconfirmed:
+                blockers.append("Nav2 chua commissioning: " + ", ".join(unconfirmed))
+        except (OSError, yaml.YAMLError, TypeError, AttributeError) as exc:
+            blockers.append(f"Khong doc duoc Nav2 params: {exc}")
+    if not FULL_MISSION_EXECUTOR_IMPLEMENTED:
+        blockers.append("Robocon.py chua co runtime dispatcher cho Nav2, gắp/đặt va completion feedback")
+
+    if not STM32_ACTUATOR_HEADER.is_file():
+        blockers.append("Khong tim thay firmware actuator gate de xac nhan trang thai van")
+    else:
+        firmware = STM32_ACTUATOR_HEADER.read_text(encoding="utf-8", errors="replace")
+        if "#define PNEUMATIC_IO_COMMISSIONED 0U" in firmware:
+            blockers.append("Firmware dang khoa van (PNEUMATIC_IO_COMMISSIONED=0U)")
+    return blockers
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
-    drive = DriveSender(
-        args.stm32_ip,
-        args.motion_port,
-        stale=VISION_MAX_AGE_SECONDS,
-        dry_run=args.dry_run,
-    )
+    if args.show_strategy:
+        print_strategy()
+        return 0
+
+    strategy_errors = validate_strategy_plan()
+    if strategy_errors:
+        print("[LOI CHIEN THUAT]")
+        for error in strategy_errors:
+            print("  -", error)
+        return 2
+
+    drive = None
     status_socket = None
     frames = None
     result_code = 0
@@ -278,8 +442,31 @@ def main(argv=None) -> int:
         with config_path.open("r", encoding="utf-8") as config_file:
             config = yaml.safe_load(config_file) or {}
 
-        print("[START] Khoi tao detector; robot se tu quet va tu tiep can Earth den 40 cm.")
+        if args.preflight_only:
+            print("[PREFLIGHT] Kiem tra offline; khong mo camera hoac tao UDP socket.")
         detector = BlockDetector(str(config_path))
+        if args.mode == "full":
+            blockers = full_strategy_blockers(detector)
+            if blockers:
+                print("[CHUA THE CHAY FULL STRATEGY] Robot giu dung an toan:")
+                for blocker in blockers:
+                    print("  -", blocker)
+                print("Sua STRATEGY o dau file Robocon.py de doi ke hoach tran.")
+                return 2
+            if args.preflight_only:
+                print("[PREFLIGHT OK] Toan bo dieu kien da dat.")
+                return 0
+            print("[READY] Khoi dong camera Astra.")
+        elif args.preflight_only:
+            print("[PREFLIGHT] Earth-approach mode; da doc config, chua mo camera/network.")
+            return 0
+
+        drive = DriveSender(
+            args.stm32_ip,
+            args.motion_port,
+            stale=VISION_MAX_AGE_SECONDS,
+            dry_run=args.dry_run,
+        )
         openni_path = find_openni(args.openni_path, config.get("openni_path"))
         frames = astra_frames(int(args.source), openni_path)
         status_socket = None if args.dry_run else open_status_socket(args.status_port)
@@ -470,8 +657,9 @@ def main(argv=None) -> int:
         print("[LOI]", exc)
         result_code = 1
     finally:
-        drive.set(0, 0)
-        drive.close()
+        if drive is not None:
+            drive.set(0, 0)
+            drive.close()
         if status_socket is not None:
             status_socket.close()
         if frames is not None and hasattr(frames, "close"):
@@ -483,5 +671,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.stdout.flush()
-    os._exit(main())
+    raise SystemExit(main())

@@ -1,16 +1,23 @@
 # --- Model ---------------------------------------------------------------
-weights: best.pt          # duong dan tuong doi so voi file config nay
+weights: earth_red.pt    # model Earth; alias giu nguyen best.pt de tuong thich
 imgsz: 416                # model train o 640. 320 = nhanh nhat, 640 = nhan vat xa tot nhat
 conf: 0.4
 device: auto              # auto = GPU NVIDIA neu co, khong thi CPU. Co the ghi: cpu | 0
 half: true                # FP16 (chi co tac dung khi chay GPU)
 max_det: 10               # so khoi toi da moi khung
+required_classes: [earth_red]  # checkpoint Earth hien tai; cac model rieng duoc khai bao trong Robocon.py
 roi: null                 # [x, y, w, h] pixel: chi cho YOLO xem vung nay (nhanh hon). VD: [200, 100, 880, 520]
 
 # --- OpenNI2 (Astra Pro depth) ------------------------------------------------
 # Thu muc chua OpenNI2.dll va thu muc con OpenNI2\Drivers. De null = tu dong tim.
 # VD: openni_path: "C:\\Users\\ten\\OpenNI\\Win64-Release\\tools\\NiViewer"
 openni_path: null
+
+# --- Calibration gate for robot-frame geometry ---
+# Keep false until RGB/depth registration, intrinsics, camera mount, depth scale,
+# and measured block dimensions have been calibrated and checked on the robot.
+calibration:
+  confirmed: false
 
 # --- Camera intrinsics cua ANH MAU (uoc luong cho Astra Pro; hieu chuan ban co se chinh xac hon) ---
 # width/height = do phan giai luc do. Chay o do phan giai khac cung ti le thi chuong trinh tu doi.

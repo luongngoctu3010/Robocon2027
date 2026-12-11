@@ -1,2 +1,0 @@
-../Core/Src/servo_manager.c:11:9:ServoManager_SetAngle	2
-../Core/Src/servo_manager.c:27:6:ServoManager_Init	3

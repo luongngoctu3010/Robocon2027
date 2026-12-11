@@ -50,8 +50,15 @@ The text datagram `STOP` immediately sends zero speed and zero steering. The
 MiniPC may send `LEO` or `LEO_CAU_THANG` to begin the two-stepper climb with
 HC-SR04 auto-descent enabled at the top, or `NANG_THAN` to climb without
 enabling HC-SR04. `GAP_EARTH`, `GAP_SKY`, `GAP_MUSTIKA`, `THA_EARTH`,
-`THA_SKY`, and `THA_MUSTIKA` are dispatched to empty actuator stubs. Legacy
-`GAP` and `THA` text commands were removed, while manual `XUONG`,
+`THA_SKY`, and `THA_MUSTIKA` start the corresponding two-cylinder sequences.
+With commissioned wiring, pickup closes the grip cylinder then raises the
+lift cylinder; placement lowers the lift cylinder then opens the grip. They
+are rejected by default with `ACT_REJECTED:NOT_COMMISSIONED` until
+`PNEUMATIC_IO_COMMISSIONED` is enabled after wiring and polarity checks.
+Accepted actions report `ACT_BUSY:<command>` first and report
+`ACT_DONE:<command>` only after both required end switches are reached. Stroke
+timeout and contradictory switches turn valve outputs off and latch an
+actuator fault until reset. Legacy `GAP` and `THA` text commands were removed, while manual `XUONG`,
 `AUTO_DOWN_ARM`, and `AUTO_DOWN_DISARM` remain unsupported. The firmware starts
 the descent itself after the HC-SR04 condition is met (`LEO` / `LEO_CAU_THANG`).
 
@@ -72,6 +79,12 @@ driver configuration.
 
 If no nonzero velocity datagram arrives for 300 ms, the firmware sends zero
 commands to both hoverboards.
+
+## Sky orientation servo over Protocol v1
+
+`SERVO_SKY` (command ID 4) has the same 2-byte little-endian centidegree payload as the camera servo. The STM32 converts whole-degree values to 500–2500 µs PWM on PA0/TIM5_CH1. The camera MG995 remains on PB15/TIM12_CH2. ROS publishes the Sky angle on `/br/servo/sky/angle` (`std_msgs/UInt8`) through the ACK-tracked UDP bridge; motion must be enabled and STM32 ACKs fresh. Red-face-up angle must be calibrated on the actual Sky gripper before using it in a match.
+
+PA0 was reassigned from the pressure switch to TIM5_CH1; the pressure-switch input is now PB0. Update the physical harness accordingly. PA0/TIM5_CH1 is AF2 on STM32F767 per the [ST STM32F767 datasheet](https://www.st.com/resource/en/datasheet/stm32f767bi.pdf).
 
 ## STM32F767 to MiniPC
 
@@ -97,7 +110,11 @@ requires measured encoder counts per revolution and wheel circumference.
 Port `5002` sends short UTF-8 status messages, including `MOTION_APPLIED:n`,
 `SERVO_APPLIED:<angle>`, `SERVO_REJECTED:BAD_PACKET`,
 `STOP_APPLIED`, `MOTION_TIMEOUT:STOPPED`, `ACT_BUSY:LEO`, `ACT_DONE:LEO`,
-`STAIR_AUTO_DOWN`, `ACT_BUSY:XUONG`, `ACT_DONE:XUONG`, and `ACT_FAULT:n`.
+`STAIR_AUTO_DOWN`, `ACT_BUSY:XUONG`, `ACT_DONE:XUONG`,
+`ACT_BUSY:GAP_EARTH`, `ACT_DONE:GAP_EARTH`, matching Sky/Mustika and THA
+statuses, `ACT_REJECTED:*`, `ACT_ABORTED`, and `ACT_FAULT:*`. The current
+firmware uses the 3-second compile-time stroke timeout; v1 ACTUATOR payload
+timeout fields do not override it.
 `MOTION_APPLIED` means both UART transmissions completed successfully; it does
 not confirm that the robot reached a physical position or that either
 hoverboard accepted the command.

@@ -1,6 +1,0 @@
-../Core/Src/actuator.c:3:6:Actuator_GapEarth	1
-../Core/Src/actuator.c:7:6:Actuator_GapSky	1
-../Core/Src/actuator.c:11:6:Actuator_GapMustika	1
-../Core/Src/actuator.c:15:6:Actuator_ThaEarth	1
-../Core/Src/actuator.c:19:6:Actuator_ThaSky	1
-../Core/Src/actuator.c:23:6:Actuator_ThaMustika	1

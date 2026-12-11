@@ -1,5 +1,0 @@
-../Core/Src/io_manager.c:127:6:IO_Manager_Init	4	static
-../Core/Src/io_manager.c:137:9:IO_IsValid	16	static
-../Core/Src/io_manager.c:154:15:IO_Read	16	static
-../Core/Src/io_manager.c:174:19:IO_Write	16	static
-../Core/Src/io_manager.c:198:19:IO_Toggle	16	static

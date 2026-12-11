@@ -14,6 +14,7 @@ typedef enum
 
 void Stepper_Init(void);
 void Stepper_Task(void);
+void Stepper_Abort(void);
 Stepper_CommandResult Stepper_StartClimb(void);
 Stepper_CommandResult Stepper_NangThan(void);
 Stepper_CommandResult Stepper_LeoCauThang(void);

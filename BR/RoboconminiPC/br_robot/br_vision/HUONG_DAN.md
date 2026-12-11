@@ -369,3 +369,22 @@ python calibrate_distance.py --camera 1 --distance 1.0 --real-height 0.35 --widt
 - Thêm chế độ `--astra` (màu UVC + depth OpenNI2), hiển thị `dist` và `dist_m` trong JSON.
 - Đọc camera ở luồng riêng (hết trễ hình), `imgsz` mặc định 320, tự dùng GPU, khởi động YOLO trước (warm-up).
 - Đường dẫn `best.pt` và `config.yaml` tính từ thư mục chương trình, chạy được từ thư mục khác.
+
+## 10. Huấn luyện detector BR đủ ba lớp
+
+Checkpoint hiện tại `best.pt` chỉ có `earth_red`. Vision ROS yêu cầu thêm `sky_blue` và `mustika`, vì vậy cần bộ dữ liệu đã gán nhãn thủ công/đã rà soát trước khi chạy. Bộ gán nhãn theo màu trong `auto_label.py` không tạo nhãn `mustika` và không thay thế việc kiểm duyệt nhãn.
+
+Chuẩn bị `data.yaml` YOLO với `names: [earth_red, sky_blue, mustika]`, `train` và `val`; mỗi split phải có ảnh cùng file nhãn YOLO tương ứng, và từng lớp phải xuất hiện ở cả hai split. Sau đó chạy từ thư mục `br_vision`:
+
+```bash
+python3 train_detector.py --data /duong/dan/data.yaml --init best.pt --output weights/br_multiclass_best.pt --epochs 100 --imgsz 640
+```
+
+Công cụ dừng trước khi train nếu thiếu lớp, ảnh, nhãn, hoặc bbox YOLO sai định dạng. Nó kiểm tra tên lớp trong checkpoint mới và không ghi đè `best.pt` hay file `--output` đã tồn tại. Khi checkpoint đa lớp được xác nhận, mới đổi `weights:` trong `config.yaml` sang `weights/br_multiclass_best.pt`.
+
+Kiểm tra validator mà không cần GPU hoặc ảnh thật:
+
+```bash
+python3 -m unittest -v test_train_detector.py
+```
+

@@ -46,6 +46,7 @@ ADC_HandleTypeDef hadc1;
 I2C_HandleTypeDef hi2c1;
 
 TIM_HandleTypeDef htim1;
+TIM_HandleTypeDef htim5;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim4;
@@ -67,6 +68,7 @@ static void MX_GPIO_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_TIM1_Init(void);
+static void MX_TIM5_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_TIM4_Init(void);
@@ -119,6 +121,7 @@ int main(void)
   MX_ADC1_Init();
   MX_I2C1_Init();
   MX_TIM1_Init();
+  MX_TIM5_Init();
   MX_TIM2_Init();
   MX_TIM3_Init();
   MX_TIM4_Init();
@@ -134,6 +137,10 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  /* Nav2 SmacPlanner2D A* runs on the MiniPC. This MCU loop services lwIP,
+   * validates UDP motion commands in RobotApp, forwards bounded velocity to
+   * the hoverboard over UART, and enforces the firmware motion watchdog.
+   * Keep path planning off the real-time actuator controller. */
   while (1)
   {
     /* USER CODE END WHILE */
@@ -610,6 +617,30 @@ static void MX_TIM12_Init(void)
 }
 
 /**
+  * @brief TIM5 Initialization Function for the Sky MG995 on PA0/TIM5_CH1
+  * @retval None
+  */
+static void MX_TIM5_Init(void)
+{
+  TIM_OC_InitTypeDef sConfigOC = {0};
+
+  htim5.Instance = TIM5;
+  htim5.Init.Prescaler = 107;
+  htim5.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim5.Init.Period = 19999;
+  htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim5.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_PWM_Init(&htim5) != HAL_OK) Error_Handler();
+  sConfigOC.OCMode = TIM_OCMODE_PWM1;
+  sConfigOC.Pulse = 1500;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim5, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+    Error_Handler();
+  HAL_TIM_MspPostInit(&htim5);
+}
+
+/**
   * @brief USART1 Initialization Function
   * @param None
   * @retval None
@@ -807,13 +838,19 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(HC_SR04_TRIG_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : Pressure_Switch_Pin Safety_Feedback_Pin Earth_Object_Sensor_Pin Sky_Object_Sensor_Pin
+  /*Configure GPIO pins : Safety_Feedback_Pin Earth_Object_Sensor_Pin Sky_Object_Sensor_Pin
                            Mustika_Object_Sensor_Pin */
-  GPIO_InitStruct.Pin = Pressure_Switch_Pin|Safety_Feedback_Pin|Earth_Object_Sensor_Pin|Sky_Object_Sensor_Pin
+  GPIO_InitStruct.Pin = Safety_Feedback_Pin|Earth_Object_Sensor_Pin|Sky_Object_Sensor_Pin
                           |Mustika_Object_Sensor_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /* Pressure switch moved to PB0 to free PA0 for the second MG995 PWM. */
+  GPIO_InitStruct.Pin = Pressure_Switch_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(Pressure_Switch_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : Status_LED_1_Pin Fault_LED_Pin */
   GPIO_InitStruct.Pin = Status_LED_1_Pin|Fault_LED_Pin;

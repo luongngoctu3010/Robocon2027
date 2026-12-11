@@ -185,6 +185,8 @@ class BlockDetector:
             cand = os.path.join(os.path.dirname(os.path.abspath(config_path)), w)
             w = cand if os.path.exists(cand) else w
         self.model = YOLO(w)
+        calibration = self.cfg.get("calibration") or {}
+        self.geometry_calibrated = calibration.get("confirmed") is True
         dev = self.cfg.get("device", "auto")
         if dev == "auto":                 # co GPU NVIDIA thi dung, khong thi CPU
             try:
@@ -287,17 +289,17 @@ class BlockDetector:
             cu, cv_ = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
             d = Detection(self.names[int(b.cls)], float(b.conf), box, (cu, cv_))
             pose = None
-            if depth_m is not None:
+            if depth_m is not None and self.geometry_calibrated:
                 pose = estimate_block_pose(color_bgr, depth_m, box, self.K, self.R_mount, self.t_mount,
                                            self.block_size, self.sat_min, self.val_min, self.depth_shift)
             if pose is not None:
                 d.yaw_deg, d.center_robot, d.size_m, d.pose_src = pose["yaw"], pose["center"], pose["dims"], "depth"
                 d.xyz_cam, d.dist_source = pose["surface_cam"], "depth"
-            elif depth_m is not None:
+            elif depth_m is not None and self.geometry_calibrated:
                 z = self._depth_in_box(depth_m, box)
                 if z is not None:
                     d.xyz_cam, d.dist_source = self._pixel_to_cam(cu, cv_, z), "depth"
-            if d.xyz_cam is None:
+            if d.xyz_cam is None and self.geometry_calibrated:
                 r = self._size_distance(box, w_img)
                 if r is not None:
                     z, fs = r

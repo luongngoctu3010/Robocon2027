@@ -26,7 +26,7 @@
 #define DRIVER_ENABLE_LEVEL GPIO_PIN_RESET
 #define DRIVER_DISABLE_LEVEL GPIO_PIN_SET
 #define STEPPER1_DIR_CLIMB GPIO_PIN_SET
-#define STEPPER2_DIR_CLIMB GPIO_PIN_SET
+#define STEPPER2_DIR_CLIMB GPIO_PIN_RESET /* Rear lift is mounted mirrored. */
 
 typedef enum
 {
@@ -312,12 +312,28 @@ Stepper_CommandResult Stepper_StartClimb(void)
 
 Stepper_CommandResult Stepper_NangThan(void)
 {
+    /* NANG_THAN raises the body for block placement; keep HC-SR04 disabled. */
+    HCSR04_SetEnabled(0U);
     return StartClimbWithMode(0U, "ACT_DONE:NANG_THAN");
 }
 
 Stepper_CommandResult Stepper_LeoCauThang(void)
 {
-    return StartClimbWithMode(1U, "ACT_DONE:LEO_CAU_THANG");
+    /* One-shot ascent: do not arm the HC-SR04 auto-descent after reaching top. */
+    return StartClimbWithMode(0U, "ACT_DONE:LEO_CAU_THANG");
+}
+
+void Stepper_Abort(void)
+{
+    if (Stepper_IsMotionActive() == 0U) return;
+
+    StopStepTimer();
+    SetStepPulsesLow();
+    HCSR04_SetEnabled(0U);
+    /* Keep both drivers enabled to hold the mechanism at its current position. */
+    fault_code = 6U;
+    fault_reported = 0U;
+    level_state = LEVEL_FAULT;
 }
 
 uint8_t Stepper_IsMotionActive(void)

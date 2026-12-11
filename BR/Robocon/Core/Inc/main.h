@@ -28,6 +28,7 @@ extern "C" {
 
 /* Includes ------------------------------------------------------------------*/
 #include "stm32f7xx_hal.h"
+extern TIM_HandleTypeDef htim5;
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -73,7 +74,7 @@ void Error_Handler(void);
 #define Start_Switch_GPIO_Port GPIOC
 #define E_Stop_Feedback_2_Pin GPIO_PIN_15
 #define E_Stop_Feedback_2_GPIO_Port GPIOC
-#define Earth_GRIP_HOME_Pin GPIO_PIN_0
+#define Earth_GRIP_HOME_Pin GPIO_PIN_14
 #define Earth_GRIP_HOME_GPIO_Port GPIOF
 #define Earth_GRIP_EXTEND_Pin GPIO_PIN_1
 #define Earth_GRIP_EXTEND_GPIO_Port GPIOF
@@ -100,7 +101,7 @@ void Error_Handler(void);
 #define HC_SR04_ECHO_Pin GPIO_PIN_3
 #define HC_SR04_ECHO_GPIO_Port GPIOC
 #define Pressure_Switch_Pin GPIO_PIN_0
-#define Pressure_Switch_GPIO_Port GPIOA
+#define Pressure_Switch_GPIO_Port GPIOB
 #define Status_LED_1_Pin GPIO_PIN_4
 #define Status_LED_1_GPIO_Port GPIOA
 #define Fault_LED_Pin GPIO_PIN_5
