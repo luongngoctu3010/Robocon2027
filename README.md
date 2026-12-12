@@ -3,307 +3,518 @@
 # 🤖 ABU ROBOCON 2027
 ## AUTONOMOUS ROBOTICS & INTELLIGENT CONTROL SYSTEM
 
-### BR × TR | ROBOTICS ENGINEERING | AUTONOMOUS NAVIGATION | REAL-TIME CONTROL
+### BR × TR — TWO ROBOTS · ONE MISSION · ONE ENGINEERING VISION
 
-**TWO ROBOTS — ONE INTEGRATED MISSION — ONE ENGINEERING VISION**
+![Season](https://img.shields.io/badge/SEASON-2027-1565C0?style=for-the-badge)
+![Robots](https://img.shields.io/badge/ROBOTS-BR%20%2B%20TR-673AB7?style=for-the-badge)
+![Embedded](https://img.shields.io/badge/EMBEDDED-STM32%20%7C%20ESP32%20%7C%20MEGA-00897B?style=for-the-badge)
+![ROS2](https://img.shields.io/badge/ROBOTICS-ROS%202-22314E?style=for-the-badge)
+![AI](https://img.shields.io/badge/AI-COMPUTER%20VISION-FF6F00?style=for-the-badge)
+![Status](https://img.shields.io/badge/STATUS-ACTIVE%20DEVELOPMENT-orange?style=for-the-badge)
 
-[![Season](https://img.shields.io/badge/SEASON-2027-1565C0?style=for-the-badge)](https://github.com/luongngoctu3010/Robocon2027)
-[![Platforms](https://img.shields.io/badge/PLATFORMS-BR%20%2B%20TR-673AB7?style=for-the-badge)](https://github.com/luongngoctu3010/Robocon2027)
-[![ROS2](https://img.shields.io/badge/ROS-2-22314E?style=for-the-badge&logo=ros)](https://www.ros.org/)
-[![STM32](https://img.shields.io/badge/STM32-F767-03234B?style=for-the-badge&logo=stmicroelectronics)](https://www.st.com/)
-[![Arduino](https://img.shields.io/badge/Arduino-Mega%202560-00979D?style=for-the-badge&logo=arduino)](https://www.arduino.cc/)
-[![Python](https://img.shields.io/badge/Python-3.x-3776AB?style=for-the-badge&logo=python)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/PROJECT-UNDER%20DEVELOPMENT-orange?style=for-the-badge)](https://github.com/luongngoctu3010/Robocon2027)
+**A MULTI-ROBOT ENGINEERING PROJECT FOR ABU ROBOCON 2027**
 
-**A ROBOTICS ENGINEERING PROJECT FOR ABU ROBOCON 2027**
-
-*Designed to combine autonomous intelligence, embedded control, computer vision, mechanical engineering and multi-robot coordination.*
+*Mechanical Engineering · Electronics · Embedded Systems · Robotics · Artificial Intelligence · Autonomous Navigation · Control Engineering*
 
 </div>
 
 ---
 
-# 🌌 01. PROJECT OVERVIEW
+# 01. PROJECT INTRODUCTION
 
-**Robocon 2027** là dự án nghiên cứu, thiết kế và phát triển hệ thống robot thi đấu ABU Robocon 2027, bao gồm hai nền tảng robot phối hợp thực hiện nhiệm vụ trên sân đấu:
+**ABU Robocon 2027** là dự án nghiên cứu, thiết kế và phát triển hệ thống robot thi đấu gồm hai nền tảng robot phối hợp thực hiện nhiệm vụ theo chiến thuật của cuộc thi.
 
-- **BR – Autonomous Robot:** Robot tự hành, tích hợp thị giác máy tính, SLAM, định vị, điều hướng và hệ thống điều khiển cơ cấu chấp hành.
-- **TR – Teleoperated Robot:** Robot điều khiển bằng tay cầm, sử dụng hệ truyền động Mecanum, điều khiển tốc độ vòng kín PID và hệ thống gắp vật thể bằng khí nén.
+Dự án được xây dựng theo định hướng **Modular Robotics Architecture**, kết hợp giữa điều khiển nhúng thời gian thực, thị giác máy tính, định vị, điều hướng tự động và hệ thống cơ cấu chấp hành.
 
-Dự án được xây dựng theo định hướng thiết kế hệ thống robot tích hợp, trong đó phần mềm cấp cao, bộ điều khiển nhúng, cảm biến, truyền thông và cơ cấu cơ khí được phân chia thành những module độc lập.
+Hai robot đảm nhiệm hai vai trò khác nhau:
 
-### Core Engineering Objectives
+| Robot | Tên hệ thống | Vai trò chính |
+|---|---|---|
+| **BR** | Autonomous Robot | Robot tự hành, nhận diện vật thể, định vị, điều hướng và thực hiện nhiệm vụ tự động |
+| **TR** | Teleoperated Robot | Robot điều khiển bằng tay cầm, di chuyển đa hướng và thao tác cơ cấu khí nén |
 
-| Lĩnh vực | Mục tiêu |
-|---|---|
-| Autonomous Robotics | Phát triển robot BR có khả năng tự hành |
-| Computer Vision | Nhận diện và xác định vị trí vật thể |
-| SLAM & Localization | Xây dựng bản đồ và xác định vị trí robot |
-| Navigation | Điều hướng theo bản đồ và waypoint |
-| Embedded Systems | Thiết kế firmware STM32 và Arduino |
-| Motion Control | Điều khiển động cơ và PID encoder |
-| Pneumatic Systems | Điều khiển van điện từ và xy lanh |
-| System Integration | Tích hợp phần cứng và phần mềm |
-| Mission Planning | Điều phối trình tự nhiệm vụ thi đấu |
-| Safety Engineering | Kiểm soát lỗi và bảo vệ hệ thống |
+### Project Vision
+
+Xây dựng một hệ thống robot có khả năng:
+
+- Nhận biết môi trường và vật thể bằng camera RGB-D.
+- Xây dựng bản đồ và xác định vị trí robot.
+- Điều hướng tự động theo waypoint.
+- Điều khiển động cơ bằng vi điều khiển và phản hồi encoder.
+- Điều khiển cơ cấu khí nén, servo và động cơ bước.
+- Quản lý nhiệm vụ bằng State Machine.
+- Giao tiếp ổn định giữa máy tính và các bộ điều khiển nhúng.
+- Phát hiện lỗi, kiểm soát trạng thái và chuyển hệ thống về chế độ an toàn.
 
 ---
 
-# 🏆 02. SYSTEM ARCHITECTURE
-
-Hệ thống gồm hai robot có kiến trúc điều khiển độc lập nhưng cùng hướng đến mục tiêu hoàn thành chiến thuật Robocon 2027.
+# 02. SYSTEM OVERVIEW
 
 ```mermaid
 flowchart TB
+    ROOT["ABU ROBOCON 2027"]
 
-    subgraph PROJECT["ABU ROBOCON 2027"]
-        direction LR
+    ROOT --> BR["BR — AUTONOMOUS ROBOT"]
+    ROOT --> TR["TR — TELEOPERATED ROBOT"]
 
-        subgraph BR["BR - AUTONOMOUS ROBOT"]
-            B1["RGB-D Camera / LiDAR"]
-            B2["Mini PC - Ubuntu"]
-            B3["ROS 2 / SLAM / Nav2"]
-            B4["Mission Manager"]
-            B5["UDP Ethernet"]
-            B6["STM32F767"]
-            B7["Hoverboard Controllers"]
-            B8["BLDC Motors / Actuators"]
+    BR --> BR_PC["Mini PC / Ubuntu"]
+    BR_PC --> BR_ROS["ROS 2 / Vision / SLAM / Nav2"]
+    BR_ROS --> BR_UDP["Ethernet / UDP Bridge"]
+    BR_UDP --> BR_MCU["STM32F767ZIT6"]
+    BR_MCU --> BR_DRIVE["2 Hoverboard Controllers"]
+    BR_MCU --> BR_ACT["Servo / Stepper / Pneumatic"]
+    BR_DRIVE --> BR_MOTORS["4 BLDC Motors"]
 
-            B1 --> B2
-            B2 --> B3
-            B3 --> B4
-            B4 --> B5
-            B5 --> B6
-            B6 --> B7
-            B6 --> B8
-        end
-
-        subgraph TR["TR - TELEOPERATED ROBOT"]
-            T1["PS2 Controller"]
-            T2["Ubuntu Mini PC"]
-            T3["Wi-Fi / UDP"]
-            T4["ESP32"]
-            T5["UART"]
-            T6["Arduino Mega 2560"]
-            T7["IBT-2 / Encoder"]
-            T8["4 Mecanum Motors"]
-            T9["Pneumatic System"]
-
-            T1 --> T2
-            T2 --> T3
-            T3 --> T4
-            T4 --> T5
-            T5 --> T6
-            T6 --> T7
-            T7 --> T8
-            T6 --> T9
-        end
-    end
+    TR --> TR_PC["Ubuntu Mini PC"]
+    TR_PC --> TR_WIFI["Wi-Fi / UDP"]
+    TR_WIFI --> TR_ESP["ESP32"]
+    TR_ESP --> TR_UART["UART2"]
+    TR_UART --> TR_MEGA["Arduino Mega 2560"]
+    TR_MEGA --> TR_DRIVERS["4 × IBT-2"]
+    TR_MEGA --> TR_PNEU["3 × 5/2 Pneumatic Valves"]
+    TR_DRIVERS --> TR_WHEELS["4 Mecanum Motors"]
 ```
 
-### Engineering Philosophy
+### System Design Principles
 
-- Modular Architecture: Phân chia hệ thống thành các module độc lập.
-- Distributed Control: Phân cấp xử lý giữa máy tính và vi điều khiển.
-- Real-Time Response: Ưu tiên khả năng phản hồi nhanh và ổn định.
-- Fault Handling: Phát hiện lỗi và chuyển hệ thống về trạng thái an toàn.
-- Expandability: Cho phép phát triển và thay thế từng module.
-- Hardware–Software Integration: Thiết kế phần mềm gắn liền với cấu hình phần cứng thực tế.
+| Principle | Description |
+|---|---|
+| Modular Architecture | Chia hệ thống thành các module độc lập |
+| Distributed Processing | Phân chia xử lý giữa Mini PC và MCU |
+| Real-Time Control | Vi điều khiển đảm nhiệm các tác vụ điều khiển trực tiếp |
+| Sensor Feedback | Sử dụng cảm biến để xác nhận trạng thái thực tế |
+| Fault Handling | Phát hiện lỗi và xử lý trạng thái bất thường |
+| Fail-Closed Design | Không cho phép chuyển động khi điều kiện an toàn chưa được xác nhận |
+| System Integration | Tích hợp phần mềm, điện tử và cơ khí thành một hệ thống thống nhất |
 
 ---
 
-# 🤖 03. BR – AUTONOMOUS ROBOT
+# 03. BR — AUTONOMOUS ROBOT
 
-## 3.1. System Description
+## 3.1. Overview
 
-BR là nền tảng robot tự hành sử dụng Mini PC kết hợp STM32F767ZIT6.
+BR là robot tự hành sử dụng kiến trúc điều khiển phân cấp:
 
-Mini PC đảm nhiệm xử lý dữ liệu cảm biến, nhận diện vật thể, xây dựng bản đồ, định vị, điều hướng và quản lý chiến thuật.
+- **Mini PC:** Xử lý dữ liệu cảm biến, thị giác máy tính, SLAM, định vị, điều hướng và quản lý chiến thuật.
+- **STM32F767ZIT6:** Điều khiển phần cứng, giao tiếp Ethernet, động cơ, servo, stepper, cảm biến và cơ cấu khí nén.
+- **Hoverboard Controllers:** Điều khiển bốn động cơ BLDC thông qua hai bo điều khiển độc lập.
 
-STM32F767 đảm nhiệm giao tiếp Ethernet, xử lý lệnh điều khiển, điều khiển động cơ, servo, động cơ bước, cảm biến và các cơ cấu chấp hành.
+Kiến trúc này tách biệt xử lý cấp cao với điều khiển phần cứng, giúp hệ thống dễ phát triển, kiểm thử và bảo trì.
 
 ## 3.2. Hardware Architecture
 
-| Thành phần | Thiết bị | Chức năng |
+| Component | Hardware | Responsibility |
 |---|---|---|
-| Main Computer | ASUS Mini PC PN63-S1 | Xử lý ROS 2 và chiến thuật |
-| Main Controller | STM32F767ZIT6 | Điều khiển thời gian thực |
-| RGB-D Camera | Orbbec Astra Pro | Thu nhận hình ảnh và chiều sâu |
-| LiDAR | YDLIDAR A10 (dự kiến) | Đo khoảng cách môi trường |
-| IMU | BNO08x | Đo hướng và chuyển động |
-| Ultrasonic | HC-SR04 | Đo khoảng cách an toàn |
-| Motor Controller | STM32F103 + GD32F103 Hoverboard | Điều khiển BLDC |
-| Drive Motors | 4 BLDC Motors | Truyền động robot |
-| Servo | MG995 | Điều khiển góc camera và Sky |
-| Stepper Driver | TB6600 | Điều khiển nâng hạ |
-| Pneumatic | 6 van 5/2 hai cuộn | Điều khiển cơ cấu khí nén |
+| Main Computer | ASUS Mini PC PN63-S1 | ROS 2, Vision, SLAM, Navigation, Mission |
+| Main MCU | STM32F767ZIT6 | Embedded control and communication |
+| RGB-D Camera | Orbbec Astra | RGB and depth acquisition |
+| LiDAR | Model integration pending | Environment scanning |
+| IMU | BNO08x | Orientation and motion sensing |
+| Ultrasonic | HC-SR04 | Distance measurement |
+| Front Motor Controller | STM32F103 Hoverboard Board | Front BLDC pair |
+| Rear Motor Controller | GD32F103 Hoverboard Board | Rear BLDC pair |
+| Drive Motors | 4 × BLDC | Robot propulsion |
+| Servo Motors | MG995 | Camera and Sky orientation |
+| Stepper Drivers | 2 × TB6600 | Rack-and-pinion body lift |
+| Pneumatic System | 6 × double-coil 5/2 valves | Grip and lift mechanisms |
 
-## 3.3. Software Architecture
+### BR Actuation System
 
-BR được phát triển trên nền tảng Ubuntu và ROS 2, sử dụng kiến trúc package độc lập.
+Hệ thống cơ cấu được chia thành ba nhóm:
 
-| ROS 2 Package | Chức năng |
+**1. BLDC Drive System**
+
+- Bốn động cơ BLDC.
+- Hai bo điều khiển Hoverboard.
+- Một bo điều khiển cặp động cơ phía trước.
+- Một bo điều khiển cặp động cơ phía sau.
+- STM32F767 gửi lệnh qua hai đường UART độc lập.
+
+**2. Rack-and-Pinion Body Lift**
+
+- Hai động cơ bước.
+- Hai driver TB6600.
+- Hai cơ cấu bánh răng – thanh răng.
+- Bốn công tắc hành trình trên/dưới.
+- Điều khiển nâng và hạ thân robot.
+
+Hai động cơ bước đảm nhiệm nâng hạ thân robot, không phải động cơ truyền động để robot chạy lên dốc L0–L1.
+
+**3. Pneumatic System**
+
+- Sáu xy lanh.
+- Sáu van điện từ 5/2 hai cuộn.
+- Mười hai ngõ ra điều khiển cuộn van.
+- Mười hai công tắc hành trình xy lanh.
+
+Các van được điều khiển theo nguyên tắc liên động: không kích hoạt đồng thời hai cuộn của cùng một van; chỉ xác nhận hoàn thành khi có phản hồi hành trình phù hợp.
+
+> Lưu ý: GPIO STM32 chỉ điều khiển tầng driver công suất. Cuộn van 24 V phải sử dụng MOSFET driver phù hợp, cầu chì và mạch dập xung.
+
+## 3.3. BR Software Architecture
+
+Phần mềm BR sử dụng Ubuntu và ROS 2 Lyrical, được chia thành các package độc lập.
+
+| ROS 2 Package | Main Responsibility |
 |---|---|
-| `br_interfaces` | Định nghĩa message và interface |
-| `br_udp_bridge` | Giao tiếp UDP với STM32 |
-| `br_task_manager` | Quản lý chiến thuật và trạng thái nhiệm vụ |
-| `br_camera` | Thu nhận dữ liệu camera |
-| `br_vision` | Xử lý ảnh và nhận diện vật thể |
-| `br_lidar` | Xử lý và giám sát LiDAR |
-| `br_localization` | Định vị robot bằng EKF |
-| `br_navigation` | Điều hướng bằng Nav2 |
-| `br_description` | Mô hình robot và TF |
-| `br_slam` | Xây dựng bản đồ bằng SLAM Toolbox |
-| `br_bringup` | Khởi chạy và tích hợp hệ thống |
+| `br_interfaces` | Custom messages, services and interfaces |
+| `br_udp_bridge` | UDP communication with STM32 |
+| `br_task_manager` | Mission planning and Finite State Machine |
+| `br_camera` | RGB-D camera acquisition |
+| `br_vision` | Object detection and RGB-D processing |
+| `br_lidar` | LiDAR scan validation and monitoring |
+| `br_localization` | EKF-based localization |
+| `br_navigation` | Nav2 and waypoint navigation |
+| `br_description` | Robot description and TF publishing |
+| `br_slam` | SLAM Toolbox integration |
+| `br_bringup` | System launch and integration |
 
-### 3.4. Computer Vision
+**Tổng cộng: 11 ROS 2 packages.**
 
-Hệ thống thị giác máy tính sử dụng camera Orbbec Astra Pro kết hợp YOLO và dữ liệu Depth.
+## 3.4. Computer Vision
 
-Các chức năng được phát triển:
+Hệ thống thị giác máy tính sử dụng Orbbec Astra RGB-D kết hợp YOLO và dữ liệu Depth.
+
+Các chức năng chính:
 
 - Thu nhận ảnh RGB.
-- Thu nhận dữ liệu Depth.
-- Nhận diện vật thể bằng YOLO.
-- Xác định vị trí vật thể trong ảnh.
-- Ước lượng khoảng cách bằng Depth.
-- Xây dựng tọa độ không gian 3D.
-- Theo dõi và hỗ trợ tiếp cận vật thể.
+- Thu nhận ảnh chiều sâu Depth.
+- Phát hiện vật thể bằng YOLO.
+- Theo dõi mục tiêu qua nhiều frame.
+- Ước lượng khoảng cách từ dữ liệu Depth.
+- Xây dựng thông tin vị trí vật thể.
+- Cung cấp dữ liệu nhận diện cho Mission Manager.
 
-Dữ liệu nhận diện được đóng gói thành các message ROS 2 để phục vụ điều phối nhiệm vụ.
+Các lớp mục tiêu được định hướng tích hợp:
 
-### 3.5. SLAM & Autonomous Navigation
+| Target | Class Name | Current Asset |
+|---|---|---|
+| Earth | `earth_red` | `best.pt` hiện có |
+| Sky | `sky_blue` | Checkpoint cần bổ sung |
+| Mustika | `mustika` | Checkpoint cần bổ sung |
+| Stairs | `stairs` | Checkpoint cần bổ sung |
+| Block Placement Area | `block_placement_area` | Checkpoint cần bổ sung |
+| Central Pillar | `central_pillar` | Checkpoint cần bổ sung |
 
-Hệ thống điều hướng BR được thiết kế theo chuỗi:
+**Important:** Model hiện có được ghi nhận là Earth-only. Các checkpoint bổ sung và dữ liệu huấn luyện tương ứng vẫn là công việc cần hoàn thiện. Tọa độ robot-frame chỉ được sử dụng sau khi hiệu chuẩn RGB-D và camera-to-robot transform.
 
-```text
-LiDAR + IMU + Wheel Odometry
-              |
-              v
-       SENSOR PROCESSING
-              |
-              v
-        SLAM TOOLBOX
-              |
-              v
-       MAP GENERATION
-              |
-              v
-       LOCALIZATION
-              |
-              v
-          NAV2
-              |
-              v
-       PATH PLANNING
-              |
-              v
-          /cmd_vel
-              |
-              v
-         UDP BRIDGE
-              |
-              v
-          STM32F767
-              |
-              v
-       HOVERBOARD DRIVE
+## 3.5. SLAM, Localization & Navigation
+
+BR được thiết kế theo chuỗi xử lý:
+
+```mermaid
+flowchart TD
+    A["LiDAR / IMU / Wheel Odometry"]
+    B["Sensor Processing"]
+    C["SLAM Toolbox"]
+    D["Map Generation"]
+    E["Robot Localization EKF"]
+    F["Nav2"]
+    G["Global / Local Planning"]
+    H["Waypoint Navigation"]
+    I["/cmd_vel"]
+    J["ROS 2 UDP Bridge"]
+    K["STM32F767"]
+    L["Hoverboard Controllers"]
+
+    A --> B --> C --> D
+    B --> E
+    D --> F
+    E --> F
+    F --> G --> H --> I --> J --> K --> L
 ```
 
-Các thành phần chính:
+Các thành phần phần mềm:
 
 - SLAM Toolbox.
 - Robot Localization EKF.
-- Nav2.
+- Navigation2.
 - SmacPlanner2D.
 - Costmap.
 - Waypoint Navigation.
-- Motion Command Bridge.
+- TF2.
+- UDP Motion Bridge.
 
-Lưu ý: Việc vận hành tự hành trên sân thật còn phụ thuộc vào bản đồ, TF, hiệu chuẩn cảm biến, waypoint đo thực tế và kiểm thử hệ thống.
+Các topic và dữ liệu quan trọng:
 
-### 3.6. Mission Management
+| Topic / Frame | Purpose |
+|---|---|
+| `/scan` | LiDAR scan đầu vào |
+| `/br/lidar/scan` | LiDAR scan đã kiểm tra |
+| `/br/odom/wheel` | Wheel odometry |
+| `/br/imu/data` | IMU data |
+| `/br/vision/detections` | Object detections |
+| `/cmd_vel` | Motion command |
+| `map` | Bản đồ môi trường |
+| `odom` | Hệ tọa độ odometry |
+| `base_link` | Hệ tọa độ thân robot |
 
-BR có module `br_task_manager` sử dụng Finite State Machine (FSM) để quản lý trình tự nhiệm vụ.
+**Integration requirements:** Cần bổ sung và hiệu chuẩn nguồn wheel odometry, IMU, LiDAR driver, robot TF, footprint, bản đồ, waypoint và thông số Nav2 trước khi sử dụng điều hướng tự hành trên sân.
 
-Các nguyên tắc thiết kế:
+## 3.6. Mission Manager — Finite State Machine
 
-- Quản lý trạng thái nhiệm vụ.
-- Kiểm tra điều kiện trước khi chuyển trạng thái.
-- Theo dõi thời gian thực hiện từng giai đoạn.
-- Xử lý timeout.
-- Tiếp nhận phản hồi từ các module.
-- Chuyển sang trạng thái Emergency Stop khi phát hiện lỗi.
-- Yêu cầu xác nhận thực tế trước khi ghi nhận hoàn thành nhiệm vụ.
+`br_task_manager` là bộ điều phối nhiệm vụ của BR.
 
-Hệ thống không coi việc gửi lệnh thành công là bằng chứng cơ cấu đã thực hiện thành công.
+Kiến trúc FSM quản lý các giai đoạn:
+
+1. Khởi tạo và kiểm tra điều kiện sẵn sàng.
+2. Di chuyển đến khu vực Transfer.
+3. Nhận và staging Earth.
+4. Xây dựng Tower 1.
+5. Nhận và staging Earth tại L2.
+6. Xây dựng Tower 2.
+7. Kiểm tra điều kiện Sanctuary.
+8. Nhận Mustika.
+9. Đưa Mustika đến Central Pillar.
+10. Kết thúc nhiệm vụ hoặc chuyển sang trạng thái lỗi.
+
+Các nguyên tắc:
+
+- Chuyển trạng thái dựa trên sự kiện và phản hồi.
+- Mỗi giai đoạn có timeout.
+- Có xử lý lỗi từ STM32 và ROS 2 bridge.
+- Có cơ chế dừng và khóa chuyển động.
+- Có cơ chế recovery sau khi đối chiếu trạng thái thực tế.
+
+**Một lệnh ACK không đồng nghĩa với việc cơ cấu đã hoạt động thành công.** Việc gắp, thả, đặt block hoặc hoàn thành nhiệm vụ cần có bằng chứng phản hồi phù hợp.
 
 ---
 
-# 🦾 04. TR – TELEOPERATED ROBOT
+# 04. BR — STM32F767 EMBEDDED FIRMWARE
 
-## 4.1. System Description
+## 4.1. Firmware Architecture
 
-TR là robot điều khiển bằng tay cầm PS2 thông qua máy tính Ubuntu, truyền lệnh không dây đến ESP32 và Arduino Mega 2560.
+Firmware được phát triển bằng C trên STM32CubeIDE, sử dụng STM32F767ZIT6.
 
-Hệ thống sử dụng bốn bánh Mecanum để tạo khả năng di chuyển đa hướng.
+Các module chính:
 
-Arduino Mega thực hiện điều khiển tốc độ vòng kín PID dựa trên dữ liệu encoder và điều khiển ba cơ cấu khí nén.
+| Module | Source |
+|---|---|
+| Main Application | `Core/Src/main.c` |
+| Robot Application | `Core/Src/robot_app.c` |
+| UDP Communication | `Core/Src/udp.c` |
+| Protocol | `Core/Src/protocol.c` |
+| Safety Manager | `Core/Src/safety.c` |
+| Actuator Control | `Core/Src/actuator.c` |
+| Stepper Control | `Core/Src/stepper.c` |
+| Servo Control | `Core/Src/servo_manager.c` |
+| I/O Manager | `Core/Src/io_manager.c` |
+| BNO08x Driver | `Core/Src/bno08x.c` |
+| HC-SR04 Driver | `Core/Src/hcsr04.c` |
+| Encoder | `Core/Src/encoder.c` |
+| UART Manager | `Core/Src/uart_manager.c` |
 
-## 4.2. Communication Architecture
+## 4.2. STM32 Communication
+
+Mạng Ethernet giữa Mini PC và STM32:
+
+| Device | IP Address |
+|---|---|
+| STM32F767 | `192.168.10.1` |
+| Mini PC | `192.168.10.2` |
+
+UDP endpoints:
+
+| Direction | Port | Purpose |
+|---|---:|---|
+| Mini PC → STM32 | `5005` | Typed command |
+| STM32 → Mini PC | `5001` | Telemetry |
+| STM32 → Mini PC | `5002` | ACK / FAULT / actuator events |
+| Mini PC → STM32 | `5006` | Legacy servo endpoint |
+
+### Protocol V1
+
+Giao thức truyền thông sử dụng:
+
+- Magic header `BR`.
+- Protocol version.
+- Message type.
+- Sequence number.
+- Command ID.
+- Payload length.
+- Flags.
+- CRC-16/CCITT-FALSE.
+
+Các loại message:
+
+| Message Type | Purpose |
+|---|---|
+| COMMAND | Lệnh điều khiển |
+| TELEMETRY | Dữ liệu trạng thái |
+| ACK | Xác nhận tiếp nhận lệnh |
+| FAULT | Thông báo lỗi |
+
+Giao thức có kiểm tra độ dài, CRC, sequence, command range và xử lý lệnh trùng lặp.
+
+Watchdog giao tiếp được thiết kế để dừng chuyển động khi mất lệnh/heartbeat hợp lệ.
+
+### STM32 Pin Map
+
+Tài liệu cấu hình chân hiện tại:
+
+- `BR/Robocon/Documentation/STM32_PIN_MAP_105.md`
+- `BR/Robocon/Documentation/STM32_PIN_CONFLICTS.md`
+- `BR/Robocon/Robocon.ioc`
+
+Các giao tiếp quan trọng:
+
+| Function | STM32 Interface |
+|---|---|
+| Front Hoverboard | USART1 — PA9 / PA10 |
+| Rear Hoverboard | USART3 — PD8 / PD9 |
+| Ethernet | RMII |
+| BNO08x | I2C1 — PB8 / PB9 |
+| Camera Servo | TIM12 CH2 — PB15 |
+| Sky Servo | TIM5 CH1 — PA0 |
+| HC-SR04 | PC2 / PC3 |
+| Stepper Motor 1 | PE4 / PE5 / PE6 |
+| Stepper Motor 2 | PE7 / PE8 / PE9 |
+
+Pin map là cấu hình phần mềm. Cần kiểm tra lại dây dẫn, mức logic, tầng công suất và solder bridge trên bo Nucleo trước khi cấp nguồn cho cơ cấu.
+
+---
+
+# 05. TR — TELEOPERATED ROBOT
+
+## 5.1. Overview
+
+TR là robot điều khiển bằng tay cầm PS2 thông qua máy tính Ubuntu.
+
+Lệnh điều khiển được truyền không dây đến ESP32, sau đó ESP32 chuyển tiếp qua UART đến Arduino Mega 2560.
+
+Arduino Mega đảm nhiệm:
+
+- Giải mã lệnh điều khiển.
+- Tính toán động học Mecanum.
+- Điều khiển bốn động cơ qua IBT-2.
+- Đọc encoder.
+- Điều khiển PID tốc độ từng động cơ.
+- Điều khiển ba van khí nén.
+- Giám sát watchdog và trạng thái mất kết nối.
+
+## 5.2. Communication Architecture
 
 ```mermaid
 flowchart LR
-
     A["PS2 Controller"]
     B["Ubuntu Mini PC"]
     C["Wi-Fi UDP"]
     D["ESP32"]
-    E["UART2"]
+    E["UART2 / 115200"]
     F["Arduino Mega 2560"]
 
-    G["IBT-2 Drivers"]
-    H["4 Mecanum Motors"]
-    I["Encoder Feedback"]
-    J["3 Pneumatic Mechanisms"]
+    A --> B --> C --> D --> E --> F
 
-    A --> B
-    B --> C
-    C --> D
-    D --> E
-    E --> F
-    F --> G
-    G --> H
-    H --> I
+    F --> G["4 × IBT-2"]
+    G --> H["4 Mecanum Motors"]
+    H --> I["Encoder Feedback"]
     I --> F
-    F --> J
+
+    F --> J["3 Double-Coil 5/2 Valves"]
 ```
 
-### 4.3. Hardware Configuration
+## 5.3. Hardware Configuration
 
-| Thành phần | Thiết bị |
+| Component | Hardware |
 |---|---|
-| Input Device | PS2 USB Controller |
-| Main Computer | Ubuntu Mini PC |
+| Input Controller | PS2-compatible USB Controller |
+| Host Computer | Ubuntu Mini PC |
 | Wireless Controller | ESP32 |
 | Main MCU | Arduino Mega 2560 |
-| Motor Driver | 4 × IBT-2 |
+| Motor Drivers | 4 × IBT-2 |
 | Drive System | 4 × Mecanum Wheels |
-| Feedback | 4 × Encoder |
-| Pneumatic | 3 × Double-solenoid 5/2 valves |
+| Feedback | 4 × Encoders |
+| Pneumatic | 3 × double-coil 5/2 valves |
 
-### 4.4. Mecanum Drive System
+## 5.4. Ubuntu Controller
 
-Robot sử dụng bốn bánh Mecanum bố trí theo cấu hình:
+Source:
 
-| Motor | Vị trí |
+`TR/Ubuntu26.04/ps2_wifi.py`
+
+Chức năng:
+
+- Đọc tay cầm bằng thư viện `pygame`.
+- Đọc bốn trục joystick.
+- Áp dụng deadzone.
+- Đọc trạng thái nút nhấn.
+- Đóng gói dữ liệu điều khiển.
+- Gửi UDP đến ESP32 với tần số 50 Hz.
+- Gửi lệnh STOP khi thoát chương trình.
+
+UDP endpoint:
+
+```text
+ESP32 IP   : 192.168.1.100
+UDP PORT   : 5000
+SEND RATE  : 50 Hz
+```
+
+Packet format:
+
+```text
+LX,LY,RX,RY,BUTTONS
+```
+
+## 5.5. ESP32 Wireless Bridge
+
+Source:
+
+`TR/ESP32/ESP32.ino`
+
+ESP32 đảm nhiệm:
+
+- Tạo Wi-Fi Access Point.
+- Nhận UDP packet.
+- Kiểm tra cấu trúc dữ liệu.
+- Chuyển tiếp packet qua UART2.
+- Giám sát thời gian nhận lệnh.
+- Gửi lệnh failsafe STOP khi mất kết nối.
+
+UART configuration:
+
+| Parameter | Value |
 |---|---|
-| M1 | Front Right |
-| M2 | Front Left |
-| M3 | Rear Left |
-| M4 | Rear Right |
+| UART | UART2 |
+| Baud rate | 115200 |
+| TX | GPIO17 |
+| RX | GPIO16 |
+| Mega RX | D19 / RX1 |
 
-Mô hình điều khiển:
+## 5.6. Arduino Mega 2560
+
+Source:
+
+`TR/Arduinomega2560/Arduinomega2560.ino`
+
+### Motor Driver Pin Mapping
+
+| Motor | Position | RPWM | LPWM | RE | LE |
+|---|---|---:|---:|---:|---:|
+| M1 | Front Right | 5 | 6 | 22 | 23 |
+| M2 | Front Left | 7 | 8 | 24 | 25 |
+| M3 | Rear Left | 9 | 10 | 26 | 27 |
+| M4 | Rear Right | 11 | 12 | 28 | 29 |
+
+### Encoder Mapping
+
+| Motor | Encoder A | Encoder B |
+|---|---:|---:|
+| M1 | D2 | D38 |
+| M2 | D3 | D39 |
+| M3 | D20 | D40 |
+| M4 | D21 | D41 |
+
+### Mecanum Drive
+
+Robot sử dụng bốn bánh Mecanum để tạo khả năng di chuyển:
+
+- Tiến / lùi.
+- Di chuyển ngang.
+- Quay tại chỗ.
+- Kết hợp tịnh tiến và quay.
+
+Mô hình vận tốc tổng quát:
 
 ```text
 M1 = Vy + Vx + W
@@ -314,192 +525,94 @@ M4 = Vy - Vx + W
 
 Trong đó:
 
-- `Vx`: Thành phần vận tốc ngang.
-- `Vy`: Thành phần vận tốc tiến/lùi.
-- `W`: Thành phần vận tốc quay.
+- `Vx`: Vận tốc ngang.
+- `Vy`: Vận tốc tiến/lùi.
+- `W`: Vận tốc quay.
 
-Hệ thống sử dụng thuật toán chuẩn hóa tốc độ để hạn chế lệnh vượt giới hạn điều khiển.
+Dấu vận tốc cuối cùng cần được hiệu chuẩn theo chiều lắp bánh, chiều motor và encoder thực tế.
 
-### 4.5. PID Speed Control
+### PID Speed Control
 
-Mỗi động cơ có vòng điều khiển PID độc lập.
+Mỗi động cơ có vòng điều khiển tốc độ độc lập:
 
-```text
-Joystick Command
-       |
-       v
-Mecanum Kinematics
-       |
-       v
-Target RPM
-       |
-       v
-PID Controller
-       |
-       v
-PWM Output
-       |
-       v
-IBT-2 Driver
-       |
-       v
-DC Motor
-       |
-       v
-Encoder Feedback
-       |
-       +------> PID
+```mermaid
+flowchart LR
+    A["Joystick Input"]
+    B["Mecanum Kinematics"]
+    C["Target RPM"]
+    D["PID Controller"]
+    E["IBT-2"]
+    F["Motor"]
+    G["Encoder"]
+    H["Measured RPM"]
+
+    A --> B --> C --> D --> E --> F --> G --> H
+    H --> D
 ```
 
-Các thông số được cấu hình độc lập cho từng động cơ:
+Các tham số khởi tạo trong firmware:
 
-- Target RPM.
-- Measured RPM.
-- PID Error.
-- Integral.
-- Derivative.
-- PWM Output.
+| Parameter | Initial Value |
+|---|---:|
+| Counts per Revolution | 600 |
+| Kp | 1.5 |
+| Ki | 0.5 |
+| Kd | 0.0 |
+| PID Interval | 20 ms |
+| Maximum Target RPM | 100 |
+| Watchdog Timeout | 300 ms |
 
-### 4.6. Pneumatic Control
+Các thông số này là giá trị khởi tạo trong mã nguồn, cần hiệu chuẩn với encoder, hộp số, động cơ và tải thực tế.
 
-TR sử dụng ba cơ cấu khí nén, mỗi cơ cấu điều khiển bằng một van điện từ 5/2 hai cuộn.
+## 5.7. TR Pneumatic System
 
-Các chức năng:
+TR sử dụng ba van điện từ 5/2 hai cuộn:
 
-- Điều khiển gắp.
-- Điều khiển nhả.
-- Điều khiển độc lập từng cơ cấu.
-- Chống kích đồng thời hai cuộn trên cùng van.
-- Điều khiển theo cạnh nhấn nút.
-- Tự động ngắt xung điều khiển theo thời gian cấu hình.
+| Mechanism | Coil A | Coil B |
+|---|---:|---:|
+| Upper | D30 | D31 |
+| Middle | D32 | D33 |
+| Lower | D34 | D35 |
 
-### 4.7. Communication Protocol
+Button masks:
 
-| Thành phần | Cấu hình |
-|---|---|
-| ESP32 IP | 192.168.1.100 |
-| UDP Port | 5000 |
-| UART Baudrate | 115200 |
-| ESP32 TX | GPIO17 |
-| ESP32 RX | GPIO16 |
-| Mega RX1 | D19 |
-| Mega TX1 | D18 |
+| Action | Button Mask |
+|---|---:|
+| Upper Grip | 1 |
+| Upper Release | 2 |
+| Middle Grip | 8 |
+| Middle Release | 16 |
+| Lower Grip | 64 |
+| Lower Release | 128 |
 
-Gói dữ liệu điều khiển:
-
-```text
-LX,LY,RX,RY,BUTTONS
-```
-
-Arduino Mega kiểm tra tính hợp lệ của gói tin trước khi cập nhật lệnh điều khiển.
-
-Watchdog được sử dụng để dừng động cơ và ngắt các cuộn van khi mất kết nối.
+Firmware có cơ chế xung điều khiển van, không kích hoạt đồng thời hai cuộn cùng một van và giám sát thời gian mất lệnh.
 
 ---
 
-# ⚡ 05. EMBEDDED SYSTEMS
+# 06. SOFTWARE & TECHNOLOGY STACK
 
-## STM32F767ZIT6 – BR
-
-Firmware được phát triển bằng C và STM32CubeIDE.
-
-Các chức năng chính:
-
-- Ethernet RMII.
-- UDP communication.
-- Motion command processing.
-- Hoverboard UART communication.
-- Servo PWM.
-- Stepper motor control.
-- Pneumatic control.
-- Sensor acquisition.
-- Limit switch monitoring.
-- Telemetry.
-- ACK / FAULT handling.
-- Motion timeout.
-
-### Hoverboard Communication
-
-```text
-STM32F767
-    |
-    +---- UART 1 ---- STM32F103 ---- Front Left / Front Right
-    |
-    +---- UART 3 ---- GD32F103 ---- Rear Left / Rear Right
-```
-
-### Actuator Control
-
-Firmware quản lý các nhóm cơ cấu:
-
-- 4 BLDC drive motors.
-- 2 stepper motors.
-- 2 MG995 servos.
-- 6 double-coil pneumatic valves.
-- Sensor and limit-switch interfaces.
-
-Các chân GPIO, timer, UART và Ethernet được quản lý trong tài liệu cấu hình STM32 riêng.
-
-**Lưu ý:** Không kết nối trực tiếp tải động cơ hoặc cuộn van công suất vào GPIO STM32. Phải sử dụng driver công suất phù hợp.
-
-## Arduino Mega 2560 – TR
-
-Firmware được phát triển bằng Arduino C/C++.
-
-Các chức năng chính:
-
-- UART communication.
-- Command parser.
-- Mecanum kinematics.
-- Encoder interrupt.
-- Four-channel PID.
-- IBT-2 PWM control.
-- Pneumatic pulse control.
-- Communication watchdog.
-- Serial diagnostics.
-
----
-
-# 🧠 06. MISSION & CONTROL ENGINEERING
-
-Dự án sử dụng kiến trúc điều khiển phân tầng.
-
-| Layer | Thành phần | Vai trò |
-|---|---|---|
-| Strategic Layer | Mission Manager | Quản lý chiến thuật |
-| Perception Layer | Camera / YOLO / LiDAR | Nhận thức môi trường |
-| Navigation Layer | SLAM / EKF / Nav2 | Định vị và điều hướng |
-| Communication Layer | UDP / UART | Truyền lệnh |
-| Control Layer | STM32 / Mega | Điều khiển thời gian thực |
-| Actuation Layer | Motor / Servo / Pneumatic | Thực thi cơ cấu |
-
-Kiến trúc này giúp phân chia trách nhiệm rõ ràng, thuận tiện cho việc phát triển, kiểm thử và tích hợp.
-
----
-
-# 🛠️ 07. TECHNOLOGY STACK
-
-| Nhóm | Công nghệ |
+| Category | Technology |
 |---|---|
 | Operating System | Ubuntu |
-| Robotics Middleware | ROS 2 |
-| Programming | C, C++, Python |
-| Computer Vision | OpenCV, YOLO |
-| RGB-D Processing | Orbbec SDK |
+| Robotics Middleware | ROS 2 Lyrical |
+| Programming Languages | C, C++, Python |
+| Embedded Development | STM32CubeIDE |
+| Microcontrollers | STM32F767, ESP32, Arduino Mega 2560 |
+| Computer Vision | YOLO, OpenCV |
+| RGB-D Processing | Orbbec SDK, OpenNI2 |
 | Mapping | SLAM Toolbox |
 | Localization | Robot Localization EKF |
 | Navigation | Nav2 |
 | Path Planning | SmacPlanner2D |
-| Embedded Development | STM32CubeIDE |
-| Microcontrollers | STM32F767, ESP32, Arduino Mega |
+| Communication | Ethernet, UDP, UART, Wi-Fi |
 | Motor Control | PWM, Encoder, PID |
-| Communication | Ethernet, UDP, UART |
+| Pneumatic Control | 5/2 Double-Solenoid Valves |
 | Mechanical Design | SolidWorks |
 | Version Control | Git, GitHub |
 
 ---
 
-# 📂 08. REPOSITORY STRUCTURE
+# 07. REPOSITORY STRUCTURE
 
 ```text
 Robocon2027/
@@ -508,37 +621,40 @@ Robocon2027/
 │   │
 │   ├── Robocon/
 │   │   ├── Core/
+│   │   │   ├── Inc/
+│   │   │   └── Src/
 │   │   ├── Drivers/
 │   │   ├── Middlewares/
-│   │   ├── STM32CubeIDE/
+│   │   ├── LWIP/
+│   │   ├── Hardware/
 │   │   ├── Documentation/
+│   │   ├── Tests/
 │   │   ├── Robocon.ioc
-│   │   └── MINIPC_PROTOCOL.md
+│   │   └── README.md
 │   │
 │   └── RoboconminiPC/
-│       │
 │       ├── Robocon.py
 │       ├── Documentation/
 │       ├── br_robot/
-│       ├── br_vision/
-│       ├── ros2_ws/
-│       │   └── src/
-│       │       ├── br_interfaces/
-│       │       ├── br_udp_bridge/
-│       │       ├── br_task_manager/
-│       │       ├── br_camera/
-│       │       ├── br_vision/
-│       │       ├── br_lidar/
-│       │       ├── br_localization/
-│       │       ├── br_navigation/
-│       │       ├── br_description/
-│       │       ├── br_slam/
-│       │       └── br_bringup/
-│       │
-│       └── FULL_MISSION_READINESS_CHECKLIST.md
+│       │   └── br_vision/
+│       ├── br_vision_v3/
+│       │   └── br_vision/
+│       ├── delivery_robot/
+│       └── ros2_ws/
+│           └── src/
+│               ├── br_interfaces/
+│               ├── br_udp_bridge/
+│               ├── br_task_manager/
+│               ├── br_camera/
+│               ├── br_vision/
+│               ├── br_lidar/
+│               ├── br_localization/
+│               ├── br_navigation/
+│               ├── br_description/
+│               ├── br_slam/
+│               └── br_bringup/
 │
 ├── TR/
-│   │
 │   ├── Ubuntu26.04/
 │   │   └── ps2_wifi.py
 │   │
@@ -552,24 +668,36 @@ Robocon2027/
 └── README.md
 ```
 
-*Đây là sơ đồ các thành phần chính, không phải danh sách đầy đủ mọi tệp trong repository.*
+**Repository notes:**
+
+- `BR/Robocon/` là project firmware STM32F767.
+- `BR/RoboconminiPC/ros2_ws/` là ROS 2 workspace hiện tại của BR.
+- `BR/RoboconminiPC/br_robot/br_vision/` là vị trí vision source được full mission sử dụng.
+- `br_vision_v3/` và `delivery_robot/` chứa các phần mềm/snapshot được giữ lại, không nên mặc định coi là entry point của chiến thuật BR hiện tại.
+- `TR/` chứa ba thành phần điều khiển độc lập: Ubuntu, ESP32 và Arduino Mega.
 
 ---
 
-# 🚀 09. DEVELOPMENT & BUILD
+# 08. BUILD & DEVELOPMENT GUIDE
 
-## BR – ROS 2
+## 8.1. BR — ROS 2 Workspace
 
-Đi đến workspace:
+Từ thư mục repository:
 
 ```bash
 cd BR/RoboconminiPC/ros2_ws
 ```
 
-Nạp môi trường ROS 2:
+Nạp ROS 2:
 
 ```bash
 source /opt/ros/lyrical/setup.bash
+```
+
+Cài dependencies:
+
+```bash
+rosdep install --from-paths src --ignore-src -r -y
 ```
 
 Build:
@@ -582,65 +710,84 @@ Test:
 
 ```bash
 colcon test --base-paths src
+colcon test-result --verbose
 ```
 
-## BR – Mission Strategy
-
-Đi đến thư mục:
+## 8.2. BR — Mission Strategy
 
 ```bash
 cd BR/RoboconminiPC
 ```
 
-Xem chiến thuật:
+Hiển thị chiến thuật:
 
 ```bash
 python3 Robocon.py --show-strategy
 ```
 
-Kiểm tra cấu hình:
+Kiểm tra điều kiện sẵn sàng:
 
 ```bash
 python3 Robocon.py --preflight-only
 ```
 
-Chạy chế độ kiểm tra tiếp cận Earth:
-
-```bash
-python3 Robocon.py --mode earth-approach
-```
-
-Chạy mission đầy đủ:
+Chạy mission entry point:
 
 ```bash
 python3 Robocon.py
 ```
 
-Chỉ vận hành mission đầy đủ sau khi toàn bộ điều kiện preflight, phần cứng và an toàn được nghiệm thu.
+`Robocon.py` là entry point duy nhất được thiết kế cho full mission. Chương trình có preflight fail-closed và sẽ không cho phép chạy full mission khi các điều kiện bắt buộc chưa được đáp ứng.
 
-## BR – STM32
+## 8.3. BR — STM32F767 Firmware
 
-1. Mở project bằng STM32CubeIDE.
-2. Kiểm tra cấu hình `.ioc`.
-3. Build firmware.
-4. Kiểm tra các ngoại vi và cấu hình chân.
-5. Nạp firmware xuống NUCLEO-F767ZI.
-6. Kiểm tra Ethernet, UDP và telemetry.
-7. Kiểm tra từng cơ cấu riêng biệt trước khi tích hợp.
+Mở project:
 
-## TR – ESP32
+```text
+BR/Robocon/Robocon.ioc
+```
 
-Cấu hình Wi-Fi:
+Sử dụng STM32CubeIDE để:
+
+1. Kiểm tra cấu hình MCU và ngoại vi.
+2. Đối chiếu pin map.
+3. Build Debug hoặc Release.
+4. Kiểm tra file ELF được tạo.
+5. Nạp firmware vào NUCLEO-F767ZI.
+6. Kiểm tra giao tiếp Ethernet và UART.
+7. Kiểm thử từng cơ cấu riêng biệt trước khi tích hợp.
+
+Chạy host-side tests từ thư mục firmware:
+
+```bash
+cd BR/Robocon
+
+for test in Tests/run_*test.sh; do
+    bash "$test"
+done
+```
+
+Các bài kiểm thử host không thay thế việc build target bằng STM32CubeIDE và kiểm tra phần cứng thực tế.
+
+## 8.4. TR — ESP32
+
+Trong thư mục:
+
+```bash
+cd TR/ESP32
+```
+
+Tạo file cấu hình Wi-Fi:
 
 ```bash
 cp wifi_secrets.example.h wifi_secrets.h
 ```
 
-Chỉnh SSID và mật khẩu trong `wifi_secrets.h`.
+Cập nhật SSID và password trong file `wifi_secrets.h`, sau đó nạp `ESP32.ino` bằng Arduino IDE.
 
-Nạp `ESP32.ino` bằng Arduino IDE.
+Không commit mật khẩu Wi-Fi thật lên repository.
 
-## TR – Arduino Mega
+## 8.5. TR — Arduino Mega 2560
 
 Mở:
 
@@ -648,18 +795,18 @@ Mở:
 TR/Arduinomega2560/Arduinomega2560.ino
 ```
 
-Chọn:
+Cấu hình:
 
 ```text
 Board: Arduino Mega 2560
 Processor: ATmega2560
 ```
 
-Kiểm tra kết nối UART, encoder và driver trước khi thử chuyển động.
+Kiểm tra UART, IBT-2, encoder và hệ thống van trước khi thử chuyển động.
 
-## TR – Ubuntu Controller
+## 8.6. TR — Ubuntu Controller
 
-Cài thư viện:
+Cài pygame:
 
 ```bash
 python3 -m pip install pygame
@@ -671,207 +818,268 @@ Chạy:
 python3 TR/Ubuntu26.04/ps2_wifi.py
 ```
 
+Kết nối máy tính với Wi-Fi Access Point của ESP32 trước khi vận hành.
+
 ---
 
-# 🧪 10. TESTING & VALIDATION
+# 09. TESTING & VALIDATION
 
-Dự án áp dụng quy trình kiểm thử theo từng module trước khi tích hợp toàn hệ thống.
+Dự án áp dụng quy trình kiểm thử theo từng cấp độ để giảm rủi ro khi tích hợp.
 
-| Cấp độ | Nội dung |
-|---|---|
-| Level 1 | Kiểm tra linh kiện và nguồn |
-| Level 2 | Kiểm tra tín hiệu GPIO |
-| Level 3 | Kiểm tra UART và UDP |
-| Level 4 | Kiểm tra động cơ và encoder |
-| Level 5 | Kiểm tra PID |
-| Level 6 | Kiểm tra camera và cảm biến |
-| Level 7 | Kiểm tra SLAM và Navigation |
-| Level 8 | Kiểm tra cơ cấu khí nén |
-| Level 9 | Kiểm tra Mission Manager |
-| Level 10 | Tích hợp và thử nghiệm toàn hệ thống |
+| Level | Test | Objective |
+|---|---|---|
+| 01 | Power & Electrical | Kiểm tra nguồn và đấu nối |
+| 02 | GPIO | Kiểm tra tín hiệu điều khiển |
+| 03 | UART / UDP | Kiểm tra truyền thông |
+| 04 | Encoder | Kiểm tra chiều và số xung |
+| 05 | Motor Control | Kiểm tra chiều quay và tốc độ |
+| 06 | PID | Hiệu chỉnh vòng điều khiển |
+| 07 | Camera / Vision | Kiểm tra nhận diện và Depth |
+| 08 | LiDAR / IMU | Kiểm tra dữ liệu cảm biến |
+| 09 | SLAM / Navigation | Kiểm tra bản đồ và điều hướng |
+| 10 | Pneumatic | Kiểm tra van và xy lanh |
+| 11 | Mission FSM | Kiểm tra trình tự nhiệm vụ |
+| 12 | System Integration | Kiểm thử toàn hệ thống |
 
-### Software Verification
+### Existing Software Tests
 
-Workspace ROS 2 hiện ghi nhận:
+Tài liệu dự án ghi nhận các nhóm kiểm thử:
 
-- 11 package.
-- 53 automated tests passing.
-- Kiểm thử giao thức UDP.
-- Kiểm thử Mission FSM.
-- Kiểm thử fault routing.
-- Kiểm thử camera và vision interfaces.
-- Kiểm thử LiDAR.
-- Kiểm thử localization.
-- Kiểm thử navigation.
-- Kiểm thử SLAM và bringup.
+- STM32 protocol framing và CRC.
+- Sequence handling và ACK serialization.
+- Safety Manager policy.
+- I/O map consistency.
+- Pneumatic actuator FSM.
+- ROS 2 Mission Manager.
+- UDP bridge và telemetry.
+- Camera framing.
+- Vision message contracts.
+- LiDAR scan validation.
+- Localization configuration.
+- Navigation action integration.
+- SLAM và bringup launch contracts.
 
-Các kết quả này là kiểm thử phần mềm, không thay thế kiểm nghiệm phần cứng và chạy thử trên sân.
+Các tài liệu audit ghi nhận 53 bài kiểm thử phần mềm trong một lần chạy workspace. Cần chạy lại build/test trên commit hiện tại để xác nhận trạng thái mới nhất.
 
-### Safety Engineering
+### Continuous Integration
 
-Các nguyên tắc an toàn:
+Repository có các workflow cấu hình cho kiểm thử firmware và ROS 2 trong thư mục con của hai project BR. Nếu muốn GitHub Actions tự động nhận diện workflow, cần đưa các file workflow vào đúng vị trí `.github/workflows/` ở cấp repository.
 
-- Fail-closed motion gate.
-- Communication watchdog.
+---
+
+# 10. SAFETY & RELIABILITY
+
+An toàn là yêu cầu bắt buộc đối với robot tự hành và robot có cơ cấu công suất lớn.
+
+### Software Safety
+
 - Command validation.
-- Emergency Stop.
-- Limit switch monitoring.
-- Pneumatic output protection.
-- Hardware driver isolation.
-- Physical reset and safety verification.
+- Communication watchdog.
+- CRC and sequence validation.
+- Duplicate command protection.
+- Motion enable gate.
+- Fail-closed behavior.
+- Fault latching.
+- Actuator timeout.
+- Limit-switch monitoring.
+- Emergency STOP handling.
 
-Không chạy thử robot khi chưa có phương án dừng khẩn cấp, giám sát nguồn và vùng thử nghiệm an toàn.
+### Hardware Safety
 
----
+- Emergency Stop độc lập.
+- Bảo vệ quá dòng và ngắn mạch.
+- Cầu chì cho các nhánh nguồn.
+- Driver công suất phù hợp.
+- Mạch dập xung cho cuộn van.
+- Kiểm tra mức logic và cực tính công tắc.
+- Cơ chế ngắt năng lượng nguy hiểm.
 
-# 📋 11. PROJECT DEVELOPMENT STATUS
+### Commissioning Warning
 
-Trạng thái được phân biệt giữa phần mềm đã triển khai và phần cứng đã nghiệm thu.
+Trong cấu hình hiện tại:
 
-| Module | Trạng thái |
-|---|---|
-| BR ROS 2 package architecture | Implemented |
-| BR Task Manager FSM | Implemented |
-| BR UDP Bridge | Implemented |
-| BR STM32 firmware | Under development |
-| BR Computer Vision | Partially implemented |
-| BR LiDAR integration | Pending commissioning |
-| BR SLAM | Integration pending |
-| BR Localization | Integration pending |
-| BR Nav2 | Integration pending |
-| BR Physical Mission Execution | Pending integration |
-| TR ESP32 communication | Implemented in source |
-| TR Arduino Mega firmware | Implemented in source |
-| TR Mecanum control | Implemented in source |
-| TR Encoder PID | Implemented in source |
-| TR Pneumatic control | Implemented in source |
-| Full Robot Validation | Pending |
+```text
+PNEUMATIC_IO_COMMISSIONED = 0
+SAFETY_IO_COMMISSIONED   = 0
+```
 
-*Trạng thái trên phản ánh tài liệu và mã nguồn được lưu trong repository, không phải kết quả nghiệm thu độc lập tại sân đấu.*
+Các cờ này mặc định khóa chức năng tương ứng cho đến khi kiểm tra phần cứng, cực tính tín hiệu, driver MOSFET, công tắc hành trình và mạch an toàn.
+
+**Không bật các cờ commissioning chỉ để thử chạy phần mềm.** Việc nghiệm thu phải dựa trên kiểm tra điện, cơ khí và thử nghiệm có kiểm soát.
 
 ---
 
-# 📚 12. ENGINEERING DOCUMENTATION
+# 11. PROJECT DEVELOPMENT STATUS
 
-Tài liệu kỹ thuật được lưu trữ trực tiếp trong repository.
+Bảng dưới đây phân biệt giữa việc đã có mã nguồn và việc đã nghiệm thu trên robot.
 
-### BR Documentation
+| Subsystem | Software Status | Physical Validation |
+|---|---|---|
+| BR STM32 firmware | Có các module điều khiển chính | Cần nghiệm thu phần cứng |
+| BR UDP protocol | Có framing, CRC, ACK và telemetry | Cần kiểm tra trên liên kết thật |
+| BR ROS 2 workspace | Có 11 packages | Cần tích hợp runtime đầy đủ |
+| BR Task Manager | Có FSM và recovery logic | Cần kiểm thử nhiệm vụ thực |
+| BR Computer Vision | Có pipeline và Earth checkpoint | Thiếu các model mục tiêu còn lại |
+| BR RGB-D calibration | Có cấu hình và calibration gate | Chưa xác nhận hiệu chuẩn |
+| BR LiDAR | Có monitor/scan validation | Driver đúng model chưa xác nhận |
+| BR Localization | Có EKF wrapper | Thiếu nguồn odometry/IMU đã hiệu chuẩn |
+| BR SLAM | Có SLAM Toolbox integration | Cần TF và dữ liệu cảm biến thực |
+| BR Navigation | Có Nav2 integration | Waypoint và thông số sân còn cần commissioning |
+| BR Pneumatic | Có actuator FSM | MOSFET và van chưa được commissioning |
+| TR Ubuntu Controller | Có chương trình đọc tay cầm và gửi UDP | Cần thử nghiệm kết nối thực |
+| TR ESP32 | Có UDP-to-UART bridge | Cần kiểm tra hệ thống thật |
+| TR Arduino Mega | Có Mecanum, encoder, PID và pneumatic source | Cần hiệu chuẩn tải và cơ cấu |
+| Full System | Đang tích hợp | Chưa có xác nhận nghiệm thu full mission |
 
-- `BR/Robocon/Documentation/BR_ARCHITECTURE.md`
-- `BR/Robocon/Documentation/BR_SYSTEM_AUDIT.md`
-- `BR/Robocon/Documentation/BR_FIELD_AUTONOMY.md`
-- `BR/Robocon/Documentation/BR_MECHANISM_PROFILE.md`
-- `BR/Robocon/Documentation/TASK_MANAGER_PROTOCOL.md`
-- `BR/Robocon/MINIPC_PROTOCOL.md`
-- `BR/RoboconminiPC/ros2_ws/README.md`
-- `BR/RoboconminiPC/FULL_MISSION_READINESS_CHECKLIST.md`
+### Current BR Integration Blockers
 
-### TR Documentation & Firmware
+Các hạng mục quan trọng cần hoàn thiện:
 
-- `TR/ESP32/ESP32.ino`
-- `TR/Arduinomega2560/Arduinomega2560.ino`
-- `TR/Ubuntu26.04/ps2_wifi.py`
+1. Bổ sung checkpoint cho Sky, Mustika, stairs, placement area và Central Pillar.
+2. Hiệu chuẩn RGB-D, intrinsics và camera-to-robot transform.
+3. Xác nhận LiDAR model, driver, serial configuration.
+4. Hoàn thiện wheel odometry và IMU data producers.
+5. Hoàn thiện robot URDF/Xacro và TF.
+6. Đo waypoint map-frame trên sân.
+7. Hiệu chuẩn footprint, costmap và Nav2 parameters.
+8. Kiểm tra thực tế UART Hoverboard và encoder.
+9. Nghiệm thu driver MOSFET, van khí nén và limit switches.
+10. Nghiệm thu E-stop phần cứng.
+11. Tích hợp phản hồi cơ cấu vào full mission executor.
+12. Chạy thử toàn bộ chiến thuật với robot có tải.
 
 ---
 
-# 🔧 13. DEVELOPMENT WORKFLOW
+# 12. ENGINEERING DOCUMENTATION
 
-Dự án sử dụng Git và GitHub để quản lý mã nguồn.
+Tài liệu kỹ thuật quan trọng được lưu trực tiếp trong repository.
+
+### BR — STM32 Documentation
+
+```text
+BR/Robocon/Documentation/
+├── BR_ARCHITECTURE.md
+├── BR_FIELD_AUTONOMY.md
+├── BR_MECHANISM_PROFILE.md
+├── BR_SYSTEM_AUDIT.md
+├── FULL_STRATEGY_READINESS.md
+├── STM32_PIN_MAP_105.md
+├── STM32_PIN_CONFLICTS.md
+├── TASK_MANAGER_PROTOCOL.md
+└── UDP_PROTOCOL.md
+```
+
+### BR — Mini PC Documentation
+
+```text
+BR/RoboconminiPC/
+├── README.md
+├── Documentation/
+└── ros2_ws/
+    └── README.md
+```
+
+### TR — Firmware Sources
+
+```text
+TR/
+├── Ubuntu26.04/ps2_wifi.py
+├── ESP32/ESP32.ino
+└── Arduinomega2560/Arduinomega2560.ino
+```
+
+---
+
+# 13. DEVELOPMENT WORKFLOW
+
+Dự án sử dụng Git và GitHub để quản lý mã nguồn, đồng bộ các module và theo dõi lịch sử phát triển.
 
 ```mermaid
 flowchart TD
     A["Engineering Requirements"]
     B["System Architecture"]
-    C["Module Development"]
-    D["Local Testing"]
-    E["Integration"]
-    F["System Validation"]
-    G["Git Commit"]
-    H["GitHub Repository"]
-    I["Continuous Development"]
+    C["Module Assignment"]
+    D["Implementation"]
+    E["Module Testing"]
+    F["System Integration"]
+    G["Robot Validation"]
+    H["Code Review"]
+    I["Git Commit"]
+    J["GitHub Repository"]
 
-    A --> B
-    B --> C
-    C --> D
-    D --> E
-    E --> F
-    F --> G
-    G --> H
-    H --> I
-    I --> C
+    A --> B --> C --> D --> E
+    E --> F --> G --> H --> I --> J
+    G -->|Issue Found| D
 ```
 
-Quy tắc phát triển:
+### Development Rules
 
-1. Mỗi module có trách nhiệm rõ ràng.
-2. Không tự ý thay đổi giao thức truyền thông chung.
-3. Mọi thay đổi GPIO phải cập nhật tài liệu.
-4. Kiểm thử trước khi tích hợp.
-5. Sử dụng Git để theo dõi lịch sử phát triển.
-6. Không lưu mật khẩu, token hoặc thông tin truy cập trong repository.
-
----
-
-# 🔮 14. FUTURE DEVELOPMENT
-
-Các hướng phát triển tiếp theo:
-
-- Hoàn thiện SLAM và bản đồ sân đấu.
-- Hiệu chuẩn camera RGB-D.
-- Hoàn thiện nhận diện các lớp vật thể cần thiết.
-- Hoàn thiện định vị bằng LiDAR, IMU và encoder.
-- Tích hợp Nav2 với waypoint thực tế.
-- Hoàn thiện giao tiếp Mini PC và STM32.
-- Tích hợp phản hồi hoàn thành cơ cấu vào Mission Manager.
-- Nghiệm thu hệ thống van khí nén.
-- Hoàn thiện cơ chế Emergency Stop phần cứng.
-- Tối ưu chiến thuật và thời gian hoàn thành nhiệm vụ.
-- Kiểm thử toàn bộ robot trong điều kiện sân đấu thực tế.
-
-Mục tiêu cuối cùng là xây dựng một hệ thống robot có khả năng phối hợp chính xác, ổn định, an toàn và có thể tái hiện nhiệm vụ một cách tin cậy.
+1. Mỗi module phải có phạm vi và trách nhiệm rõ ràng.
+2. Không tự ý thay đổi giao thức chung giữa Mini PC và MCU.
+3. Mọi thay đổi pin phải cập nhật `.ioc`, firmware và tài liệu pin map.
+4. Không tích hợp code chưa qua kiểm thử module.
+5. Không sử dụng ACK thay cho xác nhận hoàn thành cơ cấu.
+6. Không commit mật khẩu, token hoặc thông tin nhạy cảm.
+7. Mọi thay đổi quan trọng cần có mô tả và lịch sử commit.
+8. Kiểm tra trạng thái thực tế trước khi đánh dấu một chức năng hoàn thành.
 
 ---
 
-# 👨‍💻 15. PROJECT TEAM
+# 14. FUTURE DEVELOPMENT ROADMAP
 
-**ABU Robocon 2027 – Robotics Engineering Team**
-
-Project scope:
-
-- Mechanical Engineering.
-- Electrical Engineering.
-- Embedded Systems.
-- Autonomous Robotics.
-- Computer Vision.
-- Artificial Intelligence.
-- Control Engineering.
-- System Integration.
-
-Mỗi thành viên phụ trách một hoặc nhiều module chuyên môn, phối hợp thông qua quy trình phát triển và tích hợp chung.
+| Phase | Objective |
+|---|---|
+| Phase 1 | Hoàn thiện firmware và kiểm tra phần cứng BR |
+| Phase 2 | Hoàn thiện các model và calibration thị giác |
+| Phase 3 | Hoàn thiện LiDAR, IMU, odometry và SLAM |
+| Phase 4 | Hoàn thiện Nav2 và waypoint sân đấu |
+| Phase 5 | Tích hợp Task Manager với các cơ cấu thực |
+| Phase 6 | Hoàn thiện điều khiển TR và hiệu chuẩn PID |
+| Phase 7 | Tích hợp BR và TR theo chiến thuật |
+| Phase 8 | Kiểm thử tải, độ ổn định và thời gian thi đấu |
+| Phase 9 | Nghiệm thu toàn hệ thống |
 
 ---
 
-# 🏁 16. FINAL VISION
+# 15. PROJECT TEAM & ENGINEERING DOMAINS
+
+**ABU Robocon 2027 — Robotics Engineering Team**
+
+Các lĩnh vực chuyên môn:
+
+- Mechanical Design & Manufacturing.
+- Electrical & Power Systems.
+- Embedded Firmware.
+- Motor Control & PID.
+- Computer Vision & AI.
+- ROS 2 & Autonomous Navigation.
+- SLAM & Localization.
+- Pneumatic Actuation.
+- System Integration & Testing.
+
+Dự án được phát triển theo phương pháp chia module, phối hợp liên ngành và tích hợp từng bước.
+
+---
+
+# 16. FINAL VISION
 
 <div align="center">
 
 ## ENGINEERING THE FUTURE OF ROBOTICS
 
-**AUTONOMY. INTELLIGENCE. PRECISION. INTEGRATION.**
+### AUTONOMY · INTELLIGENCE · PRECISION · INTEGRATION
 
-Hai robot với hai kiến trúc điều khiển khác nhau.
+**BR — Autonomous Intelligence**
 
-Một nền tảng tự hành thông minh.
+**TR — Human-Controlled Precision**
 
-Một nền tảng điều khiển linh hoạt.
+Hai nền tảng robot với hai kiến trúc điều khiển khác nhau, cùng được phát triển trong một hệ thống kỹ thuật thống nhất.
 
-Một hệ thống kỹ thuật tích hợp được xây dựng từ cơ khí, điện tử, điều khiển và trí tuệ nhân tạo.
+Từ cơ khí, điện tử, firmware, điều khiển động cơ đến trí tuệ nhân tạo và điều hướng tự động — mỗi module là một phần của một mục tiêu lớn hơn.
 
-**ROBOCON 2027 — BUILT TO ENGINEER. DESIGNED TO COMPETE.**
+# ROBOCON 2027
 
----
-
-[![GitHub](https://img.shields.io/badge/GitHub-ROBOCON2027-181717?style=for-the-badge&logo=github)](https://github.com/luongngoctu3010/Robocon2027)
+### BUILT TO ENGINEER. DESIGNED TO COMPETE.
 
 **Repository:** `luongngoctu3010/Robocon2027`
 
