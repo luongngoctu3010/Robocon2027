@@ -1,0 +1,20 @@
+# Python generated files
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ROS 2 / colcon generated workspace output
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Compiled OpenNI helper (rebuilt by build_depth_dump.sh)
+br_robot/br_vision/depth_dump
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

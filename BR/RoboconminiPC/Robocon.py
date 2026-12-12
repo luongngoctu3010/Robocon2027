@@ -609,7 +609,14 @@ class FullMissionExecutorNode:
                         return
                     expected = "ACT_DONE:" + raw.decode("ascii")
                 self.pending["expected"] = expected
-                self.pending["deadline"] = time.monotonic() + 15.0
+                timeout_seconds = 5.0 if isinstance(expected, dict) else 15.0
+                if not isinstance(expected, dict):
+                    command_name = raw.decode("ascii")
+                    if command_name in ("LEO_CAU_THANG", "XUONG"):
+                        timeout_seconds = 55.0
+                    elif command_name in ("NANG_THAN", "HA_THAN"):
+                        timeout_seconds = 25.0
+                self.pending["deadline"] = time.monotonic() + timeout_seconds
                 self.get_logger().info("Waiting STM32 completion: " + str(expected))
 
             def on_status(self, msg):
@@ -626,6 +633,9 @@ class FullMissionExecutorNode:
                     return
                 if text.startswith("ACT_FAULT:"):
                     self.fail("STM32 actuator fault: " + text)
+                    return
+                if text.startswith(("ACT_REJECTED:", "COMMAND_REJECTED:", "SERVO_REJECTED:")) or text == "ACTION_NOT_IMPLEMENTED":
+                    self.fail("STM32 rejected mission command: " + text)
                     return
                 if self.pending and text == self.pending.get("expected"):
                     self._send_next_command()
