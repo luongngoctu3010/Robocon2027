@@ -41,6 +41,8 @@ class FakeBridge:
         self.last_successful_ack_time = time.monotonic() if fresh_ack else 0.0
         self.last_ack_time = self.last_successful_ack_time
         self.link_start_time = time.monotonic()
+        self.startup_wait_timeout = 10.0
+        self.startup_wait_warned = False
         self.ack_timeout = 0.1
         self.sequence = 0xFFFF
         self.pending_acks = AckWindow(capacity=4)
@@ -109,14 +111,25 @@ class PneumaticBridgeCommandTest(unittest.TestCase):
         self.assertFalse(bridge.enabled)
         self.assertEqual(bridge.faults[0][0], "ACK_HEARTBEAT_TIMEOUT")
 
-    def test_no_ack_after_startup_timeout_latches_link_fault(self):
+    def test_waiting_for_first_ack_does_not_latch_link_fault(self):
         bridge = FakeBridge(fresh_ack=False)
+        bridge.enabled = False
         bridge.link_start_time = time.monotonic() - 1.0
 
         UdpBridgeNode.on_timer(bridge)
 
-        self.assertTrue(bridge.link_fault_latched)
-        self.assertEqual(bridge.faults[0][0], "ACK_HEARTBEAT_TIMEOUT")
+        self.assertFalse(bridge.link_fault_latched)
+        self.assertFalse(bridge.enabled)
+        self.assertEqual(bridge.faults, [])
+
+    def test_enable_request_waits_for_initial_ack_and_sequence_sync(self):
+        bridge = FakeBridge(fresh_ack=False)
+        bridge.enabled = False
+        bridge.sequence_synced = False
+
+        UdpBridgeNode.on_enable(bridge, type("BoolValue", (), {"data": True})())
+
+        self.assertFalse(bridge.enabled)
 
     def test_sequence_resumes_after_bridge_restart_from_stm32_telemetry(self):
         bridge = FakeBridge()

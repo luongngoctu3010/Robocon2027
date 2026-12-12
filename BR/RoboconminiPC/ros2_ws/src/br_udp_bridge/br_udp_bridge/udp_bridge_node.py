@@ -29,14 +29,17 @@ class UdpBridgeNode(Node):
         self.declare_parameter("command_timeout_sec", 0.3)
         self.declare_parameter("ack_timeout_sec", 0.1)
         self.declare_parameter("link_timeout_sec", 0.35)
+        self.declare_parameter("startup_wait_timeout_sec", 10.0)
         self.stm32 = (str(self.get_parameter("stm32_ip").value),
                       int(self.get_parameter("command_port").value))
         self.period = 1.0 / float(self.get_parameter("send_rate_hz").value)
         self.command_timeout = float(self.get_parameter("command_timeout_sec").value)
         self.ack_timeout = float(self.get_parameter("ack_timeout_sec").value)
         self.link_timeout = float(self.get_parameter("link_timeout_sec").value)
+        self.startup_wait_timeout = float(
+            self.get_parameter("startup_wait_timeout_sec").value)
         if (self.period <= 0 or self.command_timeout <= 0 or self.ack_timeout <= 0 or
-                self.link_timeout <= self.period):
+                self.link_timeout <= self.period or self.startup_wait_timeout <= 0):
             raise ValueError("send_rate_hz and timeout parameters must be positive")
 
         self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -58,6 +61,7 @@ class UdpBridgeNode(Node):
         self.ack_seen = False
         self.last_ack_time = 0.0
         self.link_start_time = time.monotonic()
+        self.startup_wait_warned = False
         self.last_successful_ack_time = 0.0
         self.link_fault_latched = False
         self.disable_seen_after_fault = False
@@ -111,7 +115,7 @@ class UdpBridgeNode(Node):
             now = time.monotonic()
             ack_fresh = (self.last_successful_ack_time > 0 and
                          now - self.last_successful_ack_time < self.ack_timeout)
-            if self.disable_seen_after_fault and ack_fresh:
+            if self.disable_seen_after_fault and ack_fresh and self.sequence_synced:
                 self.link_fault_latched = False
                 self.disable_seen_after_fault = False
                 self.ack_seen = True
@@ -120,6 +124,10 @@ class UdpBridgeNode(Node):
             else:
                 self.enabled = False
                 self.get_logger().error("Cannot re-enable motion: toggle /br/enable false and restore fresh STM32 ACKs first")
+        elif not self.ack_seen or not self.sequence_synced:
+            self.enabled = False
+            self.get_logger().warning(
+                "Cannot enable motion until STM32 ACK and command sequence sync are ready")
         else:
             self.enabled = True
         self.get_logger().warning("Motion enable %s" % ("ON" if self.enabled else "OFF"))
@@ -269,12 +277,14 @@ class UdpBridgeNode(Node):
     def on_timer(self):
         self._drain()
         now = time.monotonic()
-        no_startup_ack = (self.last_ack_time == 0.0 and
-                          now - self.link_start_time >= self.link_timeout)
         ack_stream_stale = (self.last_ack_time > 0.0 and
                             now - self.last_ack_time >= self.link_timeout)
-        if (not self.link_fault_latched and
-                (no_startup_ack or (self.ack_seen and ack_stream_stale))):
+        if (not self.ack_seen and not self.startup_wait_warned and
+                now - self.link_start_time >= self.startup_wait_timeout):
+            self.startup_wait_warned = True
+            self.get_logger().warning(
+                "Still waiting for first STM32 ACK; bridge remains disarmed")
+        if (not self.link_fault_latched and self.ack_seen and ack_stream_stale):
             self._latch_link_fault(
                 "ACK_HEARTBEAT_TIMEOUT",
                 "no STM32 ACK for %.0f ms" % (self.link_timeout * 1000.0))
