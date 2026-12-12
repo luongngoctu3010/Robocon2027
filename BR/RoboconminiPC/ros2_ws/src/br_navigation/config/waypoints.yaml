@@ -9,3 +9,5 @@ br_waypoint_navigator:
     waypoint_central_pillar: []
     waypoint_l1_earth_staging: []
     waypoint_l2_earth_staging: []
+    waypoint_stairs_l1: []
+    waypoint_stairs_l2: []

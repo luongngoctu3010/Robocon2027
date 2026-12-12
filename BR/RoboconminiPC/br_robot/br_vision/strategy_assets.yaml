@@ -21,3 +21,7 @@ vision_assets:
     runtime_weights: models/block_placement.pt
     dataset_archive: datasets/block_placement.zip
     expected_class: block_placement_area
+  central_pillar:
+    runtime_weights: models/central_pillar.pt
+    dataset_archive: datasets/central_pillar.zip
+    expected_class: central_pillar

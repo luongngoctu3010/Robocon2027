@@ -115,8 +115,9 @@ Vision and localization must produce measurements with valid timestamps and
 calibration before the task manager may use distance or pose. Navigation arrival,
 block possession, placement, standing tower state and Mustika stability each
 need independent completion evidence. A packet ACK confirms command acceptance
-only. The end-to-end ROS task action executor, ROS-to-high-level pneumatic
-mapping and staged stair coordinator remain to be integrated.
+only. STM32 now exposes front/rear rack-limit actions and runs the HC-SR04
+descent sequence locally. ROS task-action routing, the MiniPC ascent sequence,
+and field validation of the timed descent advances remain to be integrated.
 
 ## Current implementation status
 
@@ -132,11 +133,13 @@ mapping and staged stair coordinator remain to be integrated.
   calibrated wheel-odometry and IMU producers, that physical model, measured
   waypoints/Nav2 parameters, and BR runtime TF are still unavailable.
 - Firmware has Ethernet/LwIP, command validation, Hoverboard UART transmit,
-  local wheel encoder counters, one MG995 PWM channel, two stepper interfaces
-  for the paired rack-and-pinion body lift, HC-SR04, an endpoint-to-endpoint
-  lift routine and a limit-confirmed
-  pneumatic state machine gated off by default. The user-requested staged
-  front/rear stair sequence is not implemented. Several requested
+  local wheel encoder counters, two MG995 PWM channels, two stepper interfaces
+  for the rack lift, HC-SR04, synchronized and independent front/rear limit
+  moves, a `LEO_CAU_THANG` climb state machine (raise both, forward 2 s, lower
+  front, wait 2 s, lower rear), and an HC-SR04 descent state machine (raise
+  front, forward 2 s, raise rear, lower both). The six-valve pickup/drop sequencer is gated off by
+  default. MiniPC ascent sequencing and physical calibration of timed motion
+  remain pending. Several requested
   sensor/actuator paths are incomplete; details are tracked in
   `BR_SYSTEM_AUDIT.md`.
 - The block diagram is the target system view, not evidence that every wire or

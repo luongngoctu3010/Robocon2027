@@ -10,23 +10,24 @@ Q/ESC hoặc Ctrl+C: dừng bánh và thoát.
 from __future__ import annotations
 
 import argparse
-import math
+import copy
+import json
+import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent
 VISION_DIR = ROOT / "br_robot" / "br_vision"
 sys.path.insert(0, str(VISION_DIR))
 
-import cv2
 import yaml
 
 from block_detector import BlockDetector
-from robot_br import astra_frames
 from robot_vision_stm32 import DriveSender
-from run_demo import find_openni
 
 
 STM32_IP = "192.168.10.1"
@@ -34,41 +35,30 @@ MOTION_PORT = 5005
 SERVO_PORT = 5006
 STATUS_PORT = 5002
 SERVO_HEADER = (0x53, 0x56)
+# STM32 servo is positional and limited to 0..180 degrees. Sweep 0->180->0
+# (360 degrees cumulative travel) and repeat until current target is confirmed.
+# A physically continuous 360-degree heading requires different hardware.
+CAMERA_SCAN_ANGLES_DEG = tuple(range(0, 181, 10)) + tuple(range(180, -1, -10))
+CAMERA_SCAN_SETTLE_SECONDS = 0.25
+MINIPC_IP = "192.168.10.2"
+CAMERA_CONFIG = VISION_DIR / "config.yaml"
+ASSET_REGISTRY = VISION_DIR / "strategy_assets.yaml"
+# Set only after measuring the red-face-up angle on the actual Sky servo.
+SKY_RED_UP_ANGLE_DEG: int | None = None
+# Firmware currently accepts neither independent front/rear lift sequencing nor
+# a confirmed L1<->L2 down sequence. Keep this false until that path is commissioned.
+STEPPER_LEVEL_TRANSITION_COMMISSIONED = False
+CAMERA_SCAN_LIMITS_CONFIRMED = False
+MUSTIKA_HEIGHT_800MM_CONFIRMED = False
 
-SERVO_MIN_DEG = 30
-SERVO_MAX_DEG = 150
-SERVO_STEP_DEG = 5
-SERVO_CENTER_DEG = 90
-SERVO_SETTLE_SECONDS = 0.15
-SERVO_TRACK_DEADBAND_PX = 10.0
-SERVO_TRACK_GAIN = 0.5
-SERVO_TRACK_PERIOD_SECONDS = 0.12
-SERVO_ACK_TIMEOUT_SECONDS = 0.35
-SERVO_MAX_RETRIES = 3
-FRAMES_PER_SCAN_STEP = 5
-
-# Set to -1 if increasing the servo command points the camera to the robot's right.
-PAN_SIGN = 1
-
-TARGET_CLASS = "earth_red"
-STOP_DISTANCE_M = 0.40
-ARRIVAL_FRAMES = 3
-MIN_SPEED_MM_S = 25
-MAX_SPEED_MM_S = 45
-# Hoverboard steering input below roughly 50/1000 may not overcome its deadband.
-MIN_STEER_MRAD_S = 150
-MAX_STEER_MRAD_S = 300
-STEER_SIGN = -1  # positive target bearing is left; hoverboard positive steer pivots right
-DEADBAND_DEG = 4.0
-FULL_STEER_DEG = 25.0
-TURN_ONLY_DEG = 15.0
-SLOW_RANGE_M = 0.8
-VISION_MAX_AGE_SECONDS = 0.5
 BR_ROS_ROOT = ROOT / "ros2_ws"
 BR_WAYPOINTS = BR_ROS_ROOT / "src" / "br_navigation" / "config" / "waypoints.yaml"
 BR_NAV2_PARAMS = BR_ROS_ROOT / "src" / "br_navigation" / "config" / "nav2_params.yaml"
 STM32_ACTUATOR_HEADER = Path(
     "/home/codientu/STM32CubeIDE/workspace_2.2.0/Robocon/Core/Inc/actuator.h"
+)
+STM32_PROTOCOL_SOURCE = Path(
+    "/home/codientu/STM32CubeIDE/workspace_2.2.0/Robocon/Core/Src/protocol.c"
 )
 
 CMD_GAP_EARTH = b"GAP_EARTH"
@@ -79,12 +69,14 @@ CMD_THA_SKY = b"THA_SKY"
 CMD_THA_MUSTIKA = b"THA_MUSTIKA"
 CMD_NANG_THAN = b"NANG_THAN"
 CMD_LEO_CAU_THANG = b"LEO_CAU_THANG"
+CMD_XUONG = b"XUONG"
 
 # ============================================================================
-# CHIEN THUAT DUOC CHINH SUA O DAY
-# Moi dong gom (mo ta ngan, lenh). Sua thu tu cac dong nay de doi chien thuat.
+# KE HOACH CHIEN THUAT DE DOC/IN RA
+# Trinh tu runtime duoc dieu phoi boi br_task_manager/mission.py va xu ly boi
+# FullMissionExecutorNode ben duoi; danh sach nay giup doi chieu nhanh tung chang.
 #
-# CU PHAP LENH THAM KHAO (hien la mo ta ke hoach, chua tu dong dispatch full):
+# CU PHAP LENH THAM KHAO:
 #   NAV2:waypoint_ramp_entry       -> Nav2/A* di toi dau doc len L1
 #   NAV2:waypoint_transfer         -> Nav2/A* di den Transfer Area
 #   NAV2:waypoint_l1_earth_staging -> di toi diem dat Earth L1
@@ -96,45 +88,45 @@ CMD_LEO_CAU_THANG = b"LEO_CAU_THANG"
 #   WAIT:...                       -> cho vision/limit/feedback xac nhan, khong phai lenh UDP
 # ============================================================================
 STRATEGY = [
-    ("Len L1 theo doc do", "NAV2:waypoint_ramp_entry"),
-    ("Den Transfer Area", "NAV2:waypoint_transfer"),
-    ("Cho TR dua Earth", "WAIT:earth_red"),
-    ("Gap Earth", "STM32:GAP_EARTH"),
-    ("Den diem dat Earth L1", "NAV2:waypoint_l1_earth_staging"),
-    ("Tha Earth", "STM32:THA_EARTH"),
-    ("Ve Transfer Area", "NAV2:waypoint_transfer"),
-    ("Cho TR dua Earth va Sky", "WAIT:earth_red+sky"),
-    ("Gap Earth va Sky", "STM32:GAP_EARTH+GAP_SKY"),
-    ("Den Tower 1", "NAV2:waypoint_tower1"),
-    ("Xep Earth, Earth, Sky", "STM32:THA_EARTH+THA_EARTH+THA_SKY"),
-    ("Den Transfer Area nhan Earth", "NAV2:waypoint_transfer"),
-    ("Gap Earth", "STM32:GAP_EARTH"),
-    ("Den diem dat Earth L2", "NAV2:waypoint_l2_earth_staging"),
-    ("Tha Earth", "STM32:THA_EARTH"),
-    ("Ve Transfer Area", "NAV2:waypoint_transfer"),
-    ("Cho TR dua Earth va Sky", "WAIT:earth_red+sky"),
-    ("Gap Earth va Sky", "STM32:GAP_EARTH+GAP_SKY"),
-    ("Den Tower 2", "NAV2:waypoint_tower2"),
-    ("Xep Earth, Earth, Sky", "STM32:THA_EARTH+THA_EARTH+THA_SKY"),
-    ("Ve Transfer Area sau khi xac nhan 2 Tower", "NAV2:waypoint_transfer"),
-    ("Cho TR dua Mustika", "WAIT:mustika"),
-    ("Gap Mustika", "STM32:GAP_MUSTIKA"),
-    ("Den tru trung tam L2", "NAV2:waypoint_central_pillar"),
-    ("Tha Mustika", "STM32:THA_MUSTIKA"),
+    ("Nav2 den dau doc L0-L1", "NAV2:waypoint_ramp_entry"),
+    ("Len doc den Transfer tren L1", "NAV2:waypoint_transfer_up_ramp"),
+    ("Quet camera tim Earth o Transfer", "WAIT:earth_red"),
+    ("Gap Earth thu 1", "STM32:GAP_EARTH"),
+    ("Nav2 den khu dat block L1", "NAV2:waypoint_l1_earth_staging"),
+    ("Quet camera xac nhan khu dat L1 va tha Earth 1", "WAIT:block_placement_area"),
+    ("Quay ve Transfer", "NAV2:waypoint_transfer"),
+    ("Quet va gap Earth thu 2, Sky thu 1", "WAIT:earth_red+sky_blue"),
+    ("Nav2 den Tower 1; dat Earth 2 len Earth 1", "NAV2:waypoint_tower1"),
+    ("Nang than, dat Sky len hai Earth, xoay mat do len, ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
+    ("Quay ve Transfer", "NAV2:waypoint_transfer"),
+    ("Quet va gap Earth thu 3", "WAIT:earth_red"),
+    ("Nav2 den chan cau thang L1, quet model stairs", "NAV2:waypoint_stairs_l1+WAIT:stairs"),
+    ("Leo doc L1-L2", "STM32:LEO_CAU_THANG"),
+    ("Nav2 den khu dat block L2, xac nhan va tha Earth 3", "NAV2:waypoint_l2_earth_staging+WAIT:block_placement_area"),
+    ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
+    ("Quet va gap Earth thu 4, Sky thu 2", "WAIT:earth_red+sky_blue"),
+    ("Nav2 toi cau thang L1, quet stairs va leo L2; den Tower 2, dat Earth 4 len Earth 3", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+THA_EARTH"),
+    ("Nang than, dat Sky 2 len hai Earth, xoay mat do len, ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
+    ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
+    ("Quet va gap Mustika tai Transfer", "WAIT:mustika"),
+    ("Nav2 toi cau thang L1, quet stairs va leo L2; den tru trung tam", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+NAV2:waypoint_central_pillar"),
+    ("Quet camera nhan dien tru, nang Mustika den cao do 800 mm va tha", "WAIT:central_pillar+STM32:NANG_THAN+THA_MUSTIKA"),
 ]
 
 # Cau hinh model dung cho preflight, tach khoi danh sach chien thuat.
 VISION_ASSETS = {
-    "earth": {"class": "earth_red", "weights": "br_robot/br_vision/earth_red.pt"},
+    "earth": {"class": "earth_red", "weights": "br_robot/br_vision/best.pt"},
     "sky": {"class": "sky_blue", "weights": "br_robot/br_vision/models/sky.pt"},
     "mustika": {"class": "mustika", "weights": "br_robot/br_vision/models/mustika.pt"},
     "stairs": {"class": "stairs", "weights": "br_robot/br_vision/models/stairs.pt"},
     "block_placement": {"class": "block_placement_area",
                          "weights": "br_robot/br_vision/models/block_placement.pt"},
+    "central_pillar": {"class": "central_pillar",
+                        "weights": "br_robot/br_vision/models/central_pillar.pt"},
 }
 
-FULL_MISSION_EXECUTOR_IMPLEMENTED = False
-MULTI_MODEL_INFERENCE_IMPLEMENTED = False
+FULL_MISSION_EXECUTOR_IMPLEMENTED = True
+MULTI_MODEL_INFERENCE_IMPLEMENTED = True
 
 
 def print_strategy() -> None:
@@ -210,169 +202,116 @@ def leo_cau_thang(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int
     return send_stm32_command(drive, CMD_LEO_CAU_THANG, stm32_ip, motion_port)
 
 
-def build_servo_packet(angle_deg: int) -> bytes:
-    angle_deg = max(0, min(180, int(angle_deg)))
-    payload = [SERVO_HEADER[0], SERVO_HEADER[1], angle_deg]
-    payload.append(sum(payload) & 0xFF)
-    return bytes(payload)
-
-
-def drain_status(status_socket: socket.socket | None, counters: dict) -> None:
-    if status_socket is None:
-        return
-    while True:
-        try:
-            payload, _ = status_socket.recvfrom(256)
-        except BlockingIOError:
-            return
-        message = payload.decode("utf-8", errors="replace")
-        now = time.monotonic()
-        if message.startswith("MOTION_APPLIED:"):
-            counters["motion"] += 1
-            if counters["motion"] == 1 or now - counters["last_motion_log"] >= 1.0:
-                print(f"[STM32] {message} (phan hoi {counters['motion']})")
-                counters["last_motion_log"] = now
-        elif message.startswith("SERVO_APPLIED:"):
-            angle = message.partition(":")[2]
-            counters["last_servo_angle"] = angle
-            counters["last_servo_ack_time"] = now
-            print("[STM32]", message)
-        else:
-            print("[STM32]", message)
-
-
-def next_scan_angle(angle: int, direction: int) -> tuple[int, int]:
-    next_angle = angle + direction * SERVO_STEP_DEG
-    if next_angle >= SERVO_MAX_DEG:
-        return SERVO_MAX_DEG, -1
-    if next_angle <= SERVO_MIN_DEG:
-        return SERVO_MIN_DEG, 1
-    return next_angle, direction
-
-
-def track_servo_angle(detection, current_angle: int, center_x: float, focal_x: float) -> int:
-    """Pan the camera to keep the selected block near the image center.
-
-    Increasing MG995 angle points the camera left; a target right of center
-    therefore requires decreasing the commanded angle.
-    """
-    pixel_error = float(detection.center_px[0]) - float(center_x)
-    if abs(pixel_error) <= SERVO_TRACK_DEADBAND_PX:
-        return current_angle
-
-    error_deg = math.degrees(math.atan2(pixel_error, max(float(focal_x), 1.0)))
-    correction = int(round(error_deg * SERVO_TRACK_GAIN))
-    if correction == 0:
-        correction = 1 if pixel_error > 0 else -1
-    return max(SERVO_MIN_DEG, min(SERVO_MAX_DEG, current_angle - correction))
-
-
-def locked_earth(detections, preferred_id=None):
-    candidates = [
-        item for item in detections
-        if item.cls_name.lower() == TARGET_CLASS and item.locked
-    ]
-    if preferred_id is not None:
-        for item in candidates:
-            if item.track_id == preferred_id:
-                return item
-    if not candidates:
-        return None
-    return min(candidates, key=lambda item: item.dist_m if item.dist_m is not None else 99.0)
-
-
-def target_bearing_and_distance(detection, pan_angle_deg: int):
-    if (detection.xyz_robot is None or detection.dist_source != "depth"
-            or detection.dist_held or detection.dist_m is None):
-        return None, None
-
-    x, y = float(detection.xyz_robot[0]), float(detection.xyz_robot[1])
-    theta = math.radians(PAN_SIGN * (pan_angle_deg - SERVO_CENTER_DEG))
-    cos_theta, sin_theta = math.cos(theta), math.sin(theta)
-    x_robot = x * cos_theta - y * sin_theta
-    y_robot = x * sin_theta + y * cos_theta
-    return math.degrees(math.atan2(y_robot, x_robot)), math.hypot(x_robot, y_robot)
-
-
-def motion_for_target(detection, pan_angle_deg: int, near_frames: int):
-    bearing, distance = target_bearing_and_distance(detection, pan_angle_deg)
-    if bearing is None or distance is None:
-        return 0, 0, "DEPTH MAT/CU -> DUNG", near_frames, False
-
-    if distance <= STOP_DISTANCE_M:
-        near_frames += 1
-        if near_frames >= ARRIVAL_FRAMES:
-            return 0, 0, "DA DEN 40 CM", near_frames, True
-        return 0, 0, "GAN DICH -> DUNG", near_frames, False
-    near_frames = 0
-
-    steer = 0
-    if abs(bearing) > DEADBAND_DEG:
-        scale = min(abs(bearing) / FULL_STEER_DEG, 1.0)
-        magnitude = MIN_STEER_MRAD_S + (MAX_STEER_MRAD_S - MIN_STEER_MRAD_S) * scale
-        steer = int(round(STEER_SIGN * math.copysign(magnitude, bearing)))
-
-    if abs(bearing) > TURN_ONLY_DEG:
-        return 0, steer, "XOAY VE EARTH", near_frames, False
-
-    speed_ratio = min(max((distance - STOP_DISTANCE_M) / SLOW_RANGE_M, 0.0), 1.0)
-    speed = int(round(MIN_SPEED_MM_S + (MAX_SPEED_MM_S - MIN_SPEED_MM_S) * speed_ratio))
-    return speed, steer, "TIEN DEN EARTH", near_frames, False
-
-
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="BR Robocon2027 autonomous strategy runner")
-    parser.add_argument(
-        "--mode", choices=("full", "earth-approach"), default="full",
-        help="full: full match strategy (default); earth-approach: Earth approach test only",
-    )
+    parser = argparse.ArgumentParser(description="BR Robocon2027 strategy plan")
     parser.add_argument("--config", default=str(VISION_DIR / "config.yaml"))
-    parser.add_argument("--source", default="0", help="so camera mau Astra")
-    parser.add_argument("--openni-path", default=None)
-    parser.add_argument("--stm32-ip", default=STM32_IP)
-    parser.add_argument("--motion-port", type=int, default=MOTION_PORT)
-    parser.add_argument("--servo-port", type=int, default=SERVO_PORT)
-    parser.add_argument("--status-port", type=int, default=STATUS_PORT)
-    parser.add_argument("--dry-run", action="store_true", help="khong gui lenh servo hoac banh")
     parser.add_argument("--show-strategy", action="store_true",
-                        help="in ke hoach tran tu Robocon.py; khong mo camera/network")
+                        help="in danh sach chien thuat; khong mo camera/network")
     parser.add_argument("--preflight-only", action="store_true",
-                        help="kiem tra model/config/waypoint offline, khong mo camera/network")
+                        help="kiem tra dieu kien offline; khong mo camera/network")
     return parser.parse_args(argv)
 
 
-def open_status_socket(port: int):
-    status_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        status_socket.bind(("", port))
-        status_socket.setblocking(False)
-        return status_socket
-    except OSError as exc:
-        status_socket.close()
-        raise RuntimeError(f"Khong the mo kenh trang thai UDP/{port}: {exc}") from exc
+class MultiModelDetector:
+    """Run each independently trained checkpoint and merge typed detections."""
+
+    def __init__(self, config_path: Path, assets: dict[str, dict[str, str]]):
+        base = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        missing = [
+            f"{key}: {(ROOT / asset['weights']).resolve()}"
+            for key, asset in assets.items()
+            if not (ROOT / asset["weights"]).is_file()
+        ]
+        if missing:
+            raise FileNotFoundError("checkpoint .pt chua co:\n  " + "\n  ".join(missing))
+        self._temp_paths: list[str] = []
+        self.detectors = []
+        self.expected_classes = {}
+        self.active_classes: set[str] = set()
+        try:
+            for model_index, (model_key, asset) in enumerate(assets.items(), start=1):
+                weights = (ROOT / asset["weights"]).resolve()
+                expected = str(asset["class"]).strip().lower()
+                if not weights.is_file():
+                    raise FileNotFoundError(f"thieu checkpoint {model_key}: {weights}")
+                cfg = copy.deepcopy(base)
+                cfg["weights"] = str(weights)
+                cfg["required_classes"] = [expected]
+                with tempfile.NamedTemporaryFile("w", suffix=".yaml", encoding="utf-8", delete=False) as handle:
+                    yaml.safe_dump(cfg, handle, allow_unicode=True)
+                    cfg_path = handle.name
+                self._temp_paths.append(cfg_path)
+                detector = BlockDetector(cfg_path)
+                names = detector.names.values() if isinstance(detector.names, dict) else detector.names
+                normalized_names = {str(value).strip().lower() for value in names}
+                if expected not in normalized_names:
+                    raise ValueError(f"checkpoint {model_key} khong co class '{expected}' (co: {sorted(normalized_names)})")
+                self.detectors.append((model_index, model_key, expected, detector))
+                self.expected_classes[model_key] = expected
+        except Exception:
+            self.close()
+            raise
+        if not self.detectors:
+            raise ValueError("khong co model nao de infer")
+        self.geometry_calibrated = all(det.geometry_calibrated for _, _, _, det in self.detectors)
+        self.active_classes = set(self.expected_classes.values())
+
+    def set_active_classes(self, class_names):
+        selected = {str(name).strip().lower() for name in class_names}
+        valid = set(self.expected_classes.values())
+        unknown = selected - valid
+        if unknown:
+            raise ValueError("no checkpoint registered for class(es): " + ", ".join(sorted(unknown)))
+        self.active_classes = selected
+
+    def detect(self, color_bgr, depth_m):
+        merged = []
+        for model_index, _, expected, detector in self.detectors:
+            if expected not in self.active_classes:
+                continue
+            for detection in detector.detect(color_bgr, depth_m):
+                if detection.cls_name.strip().lower() != expected:
+                    continue
+                # Track IDs from separate models are disjoint in the merged frame.
+                detection.track_id = (model_index << 24) | (int(detection.track_id) & 0xFFFFFF)
+                merged.append(detection)
+        return merged
+
+    def draw(self, color_bgr, detections):
+        return self.detectors[0][3].draw(color_bgr, detections)
+
+    def close(self):
+        for path in getattr(self, "_temp_paths", []):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        self._temp_paths = []
 
 
-def full_strategy_blockers(detector: BlockDetector) -> list[str]:
-    """Reject full-mission start until the actual model and control paths exist."""
-    blockers = []
-    blockers.extend(validate_strategy_plan())
-    model_names = ({str(name).lower() for name in detector.names.values()}
-                   if isinstance(detector.names, dict)
-                   else {str(name).lower() for name in detector.names})
-    earth_class = VISION_ASSETS["earth"]["class"]
-    if earth_class not in model_names:
-        blockers.append(f"Earth checkpoint khong co lop {earth_class}")
-    missing_weights = []
-    for name, asset in VISION_ASSETS.items():
-        weights = ROOT / asset["weights"]
-        if not weights.is_file():
-            missing_weights.append(f"{name}: {weights}")
+def full_strategy_blockers(detector: MultiModelDetector | None = None) -> list[str]:
+    """Collect static conditions that must pass before any robot output is armed."""
+    blockers = list(validate_strategy_plan())
+    missing_weights = [
+        f"{name}: {ROOT / asset['weights']}"
+        for name, asset in VISION_ASSETS.items()
+        if not (ROOT / asset["weights"]).is_file()
+    ]
     if missing_weights:
-        blockers.append("Thieu checkpoint model rieng: " + "; ".join(missing_weights))
+        blockers.append("Thieu checkpoint .pt da train: " + "; ".join(missing_weights))
     if not MULTI_MODEL_INFERENCE_IMPLEMENTED:
-        blockers.append("Robocon.py chua ghep inference tu cac model rieng thanh mot bo detector")
-    if not detector.geometry_calibrated:
-        blockers.append("br_vision/config.yaml chua xac nhan calibration depth/RGB va camera mount")
+        blockers.append("Chua co multi-model inference")
+    if detector is not None and not detector.geometry_calibrated:
+        blockers.append("Camera/depth calibration chua duoc xac nhan")
+    if not CAMERA_CONFIG.is_file():
+        blockers.append(f"Thieu camera config: {CAMERA_CONFIG}")
+    else:
+        try:
+            camera_cfg = yaml.safe_load(CAMERA_CONFIG.read_text(encoding="utf-8")) or {}
+            if (camera_cfg.get("calibration") or {}).get("confirmed") is not True:
+                blockers.append("Camera/depth extrinsic, intrinsics va registration chua commissioning")
+        except (OSError, yaml.YAMLError) as exc:
+            blockers.append(f"Khong doc duoc camera config: {exc}")
 
     if not BR_WAYPOINTS.is_file():
         blockers.append(f"Thieu waypoint file: {BR_WAYPOINTS}")
@@ -382,13 +321,13 @@ def full_strategy_blockers(detector: BlockDetector) -> list[str]:
             parameters = waypoint_doc.get("br_waypoint_navigator", {}).get("ros__parameters", {})
             required = (
                 "waypoint_ramp_entry", "waypoint_transfer", "waypoint_l1_earth_staging",
-                "waypoint_tower1", "waypoint_l2_earth_staging", "waypoint_tower2",
-                "waypoint_central_pillar",
+                "waypoint_tower1", "waypoint_stairs_l1", "waypoint_stairs_l2",
+                "waypoint_l2_earth_staging", "waypoint_tower2", "waypoint_central_pillar",
             )
             unset = [key for key in required if len(parameters.get(key, [])) != 3]
             if unset:
                 blockers.append("Waypoint map-frame chua do: " + ", ".join(unset))
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
             blockers.append(f"Khong doc duoc waypoint file: {exc}")
     if not BR_NAV2_PARAMS.is_file():
         blockers.append(f"Thieu Nav2 params: {BR_NAV2_PARAMS}")
@@ -398,7 +337,7 @@ def full_strategy_blockers(detector: BlockDetector) -> list[str]:
             planner = (nav2_doc.get("planner_server", {}).get("ros__parameters", {})
                        .get("GridBased", {}).get("plugin"))
             if planner != "nav2_smac_planner::SmacPlanner2D":
-                blockers.append("Nav2 planner phai la SmacPlanner2D (A*)")
+                blockers.append("Nav2 planner chua la SmacPlanner2D/A*")
             safety = nav2_doc.get("br_navigation_safety", {}).get("ros__parameters", {})
             required_safety = ("robot_footprint_confirmed", "localization_and_tf_confirmed",
                                "lidar_scan_confirmed", "velocity_bridge_and_estop_confirmed")
@@ -407,16 +346,611 @@ def full_strategy_blockers(detector: BlockDetector) -> list[str]:
                 blockers.append("Nav2 chua commissioning: " + ", ".join(unconfirmed))
         except (OSError, yaml.YAMLError, TypeError, AttributeError) as exc:
             blockers.append(f"Khong doc duoc Nav2 params: {exc}")
+
     if not FULL_MISSION_EXECUTOR_IMPLEMENTED:
-        blockers.append("Robocon.py chua co runtime dispatcher cho Nav2, gắp/đặt va completion feedback")
+        blockers.append("Chua co mission action dispatcher")
+    if not STEPPER_LEVEL_TRANSITION_COMMISSIONED:
+        blockers.append("Chua commissioning trinh tu stepper/bánh phụ L1<->L2; firmware chua co ha than duoc xac nhan")
+    if not CAMERA_SCAN_LIMITS_CONFIRMED:
+        blockers.append("Chua xac nhan gioi han co khi camera servo khi quet 0..180 do")
+    if not MUSTIKA_HEIGHT_800MM_CONFIRMED:
+        blockers.append("Chua xac nhan hanh trinh nang Mustika dat cao do 800 mm")
+    if SKY_RED_UP_ANGLE_DEG is None:
+        blockers.append("Chua hieu chuan goc MG995 de mat do Sky huong len")
+    elif not 0 <= SKY_RED_UP_ANGLE_DEG <= 180:
+        blockers.append("SKY_RED_UP_ANGLE_DEG phai trong 0..180")
 
     if not STM32_ACTUATOR_HEADER.is_file():
-        blockers.append("Khong tim thay firmware actuator gate de xac nhan trang thai van")
+        blockers.append("Khong tim thay firmware actuator gate")
     else:
         firmware = STM32_ACTUATOR_HEADER.read_text(encoding="utf-8", errors="replace")
         if "#define PNEUMATIC_IO_COMMISSIONED 0U" in firmware:
             blockers.append("Firmware dang khoa van (PNEUMATIC_IO_COMMISSIONED=0U)")
+    if not STM32_PROTOCOL_SOURCE.is_file():
+        blockers.append("Khong tim thay firmware command table")
+    else:
+        protocol_source = STM32_PROTOCOL_SOURCE.read_text(encoding="utf-8", errors="replace")
+        if '{"XUONG", ROBOT_CMD_UNSUPPORTED_ACTION}' in protocol_source:
+            blockers.append("Firmware dang danh dau XUONG la UNSUPPORTED; chua the chay chu trinh xuong tang")
+    if not ASSET_REGISTRY.is_file():
+        blockers.append(f"Thieu registry model: {ASSET_REGISTRY}")
     return blockers
+
+
+class FullMissionExecutorNode:
+    """ROS action executor: bridge task FSM, scene inference and STM32 completion."""
+
+    def __new__(cls, detector, args):
+        import rclpy
+        from cv_bridge import CvBridge
+        from rclpy.node import Node
+        from sensor_msgs.msg import Image, LaserScan
+        from std_msgs.msg import Bool, String, UInt8
+        from tf2_ros import Buffer, TransformListener
+        from rclpy.time import Time
+        from br_interfaces.msg import MissionAction, MissionEvent, MissionState, RobotTelemetry
+
+        class _Node(Node):
+            def __init__(self):
+                super().__init__("br_full_mission_executor")
+                self.detector = detector
+                self.args = args
+                self.bridge = CvBridge()
+                self.event_pub = self.create_publisher(MissionEvent, "/br/task/event", 20)
+                self.action_forward_pub = self.create_publisher(MissionAction, "/br/task/action", 5)
+                self.enable_pub = self.create_publisher(Bool, "/br/enable", 5)
+                self.sky_servo_pub = self.create_publisher(UInt8, "/br/servo/sky/angle", 5)
+                self.action_sub = self.create_subscription(MissionAction, "/br/task/action", self.on_action, 20)
+                self.state_sub = self.create_subscription(MissionState, "/br/task/state", self.on_state, 10)
+                self.telemetry_sub = self.create_subscription(RobotTelemetry, "/br/stm32/telemetry", self.on_telemetry, 20)
+                self.status_sub = self.create_subscription(String, "/br/stm32/packet", self.on_status, 30)
+                self.fault_sub = self.create_subscription(String, "/br/stm32/fault", self.on_fault, 10)
+                self.scan_sub = self.create_subscription(LaserScan, "/scan", self.on_scan, 10)
+                self.color_sub = self.create_subscription(Image, "/camera/color/image_raw", self.on_color, 5)
+                self.depth_sub = self.create_subscription(Image, "/camera/depth/image_raw", self.on_depth, 5)
+                self.tf_buffer = Buffer()
+                self.tf_listener = TransformListener(self.tf_buffer, self)
+                waypoint_doc = yaml.safe_load(BR_WAYPOINTS.read_text(encoding="utf-8")) or {}
+                self.transfer_pose = waypoint_doc["br_waypoint_navigator"]["ros__parameters"]["waypoint_transfer"]
+                if len(self.transfer_pose) != 3:
+                    raise RuntimeError("waypoint_transfer must be surveyed [x,y,yaw]")
+                self.scan_stamp = 0.0
+                self.scan_valid = False
+                self.mustika_transfer_pending = False
+                self.transfer_pose_frames = 0
+                self.timer = self.create_timer(0.05, self.on_tick)
+                self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                self.stm32 = (args.stm32_ip, args.motion_port)
+                self.state = None
+                self.round = 0
+                self.last_telemetry = 0.0
+                self.telemetry = None
+                self.color = self.depth = None
+                self.color_stamp = self.depth_stamp = 0.0
+                self.detections = []
+                self.last_infer = 0.0
+                self.scene_frames = 0
+                self.waiting = None
+                self.pending = None
+                self.command_queue = []
+                self.last_event_action = None
+                self.failed = False
+                self.auto_start_due = 0.0
+                self.selfcheck_started = 0.0
+                self.enable_sent = False
+                self._last_scene = None
+                self.camera_scan_active = False
+                self.camera_scan_angles = []
+                self.camera_scan_settle_until = 0.0
+                self.transfer_pick_queue = []
+                self.get_logger().info("Mission executor online; waiting for gated Task Manager actions")
+
+            def publish_event(self, name, payload=None):
+                msg = MissionEvent()
+                msg.name = name
+                msg.payload_json = json.dumps(payload or {}, separators=(",", ":"))
+                self.event_pub.publish(msg)
+                self.get_logger().info("Mission event %s %s" % (name, msg.payload_json))
+
+            def on_state(self, msg):
+                self.state = msg.state
+                self.round = int(msg.transfer_round)
+                if msg.state in ("ERROR", "EMERGENCY_STOP", "MATCH_ENDED", "MISSION_COMPLETE"):
+                    self.disable_motion()
+
+            def on_telemetry(self, msg):
+                self.telemetry = msg
+                self.last_telemetry = time.monotonic()
+
+            def on_scan(self, msg):
+                good = [r for r in msg.ranges if msg.range_min <= r <= msg.range_max]
+                self.scan_valid = len(good) >= 20
+                self.scan_stamp = time.monotonic()
+
+            def _at_transfer_pose(self):
+                try:
+                    transform = self.tf_buffer.lookup_transform("map", "base_link", Time())
+                    x = transform.transform.translation.x
+                    y = transform.transform.translation.y
+                    dx = x - float(self.transfer_pose[0])
+                    dy = y - float(self.transfer_pose[1])
+                    return dx * dx + dy * dy <= 0.20 * 0.20
+                except Exception:
+                    return False
+
+            def on_color(self, msg):
+                try:
+                    self.color = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+                    self.color_stamp = time.monotonic()
+                except Exception as exc:
+                    self.get_logger().error("RGB frame rejected: %s" % exc)
+
+            def on_depth(self, msg):
+                try:
+                    raw = self.bridge.imgmsg_to_cv2(msg, desired_encoding="passthrough")
+                    if str(msg.encoding).lower() in ("16uc1", "mono16"):
+                        self.depth = raw.astype("float32") / 1000.0
+                    else:
+                        self.depth = raw.astype("float32")
+                    self.depth_stamp = time.monotonic()
+                except Exception as exc:
+                    self.get_logger().error("Depth frame rejected: %s" % exc)
+
+            def _infer(self):
+                now = time.monotonic()
+                if (self.color is None or self.depth is None or
+                        now - self.color_stamp > 0.25 or now - self.depth_stamp > 0.25 or
+                        abs(self.color_stamp - self.depth_stamp) > 0.10 or now - self.last_infer < 0.10):
+                    return
+                self.last_infer = now
+                self.detections = self.detector.detect(self.color, self.depth)
+                if self.waiting is not None and self.waiting.get("vision", True):
+                    if self.waiting["predicate"](self.detections):
+                        self.scene_frames += 1
+                    else:
+                        self.scene_frames = 0
+
+            def _scan_for_scene(self, label, predicate, callback, timeout=20.0,
+                                target_classes=None):
+                if self.waiting is not None or self.pending is not None:
+                    self.fail("cannot start camera scan while another action is pending")
+                    return
+                if target_classes is not None:
+                    self.detector.set_active_classes(target_classes)
+                self.waiting = {"label": label, "predicate": predicate, "vision": True,
+                                "callback": callback, "deadline": time.monotonic() + timeout}
+                self.scene_frames = 0
+                self.camera_scan_angles = list(CAMERA_SCAN_ANGLES_DEG)
+                self.camera_scan_active = True
+                self.camera_scan_settle_until = 0.0
+                self._send_next_camera_angle()
+
+            def _send_next_camera_angle(self):
+                if not self.camera_scan_active or self.pending is not None:
+                    return
+                if not self.camera_scan_angles:
+                    # Keep searching for the current target until it locks or the
+                    # scene deadline expires; only the mission callback changes target.
+                    self.camera_scan_angles = list(CAMERA_SCAN_ANGLES_DEG)
+                angle = self.camera_scan_angles.pop(0)
+                packet = bytes((SERVO_HEADER[0], SERVO_HEADER[1], angle,
+                                (SERVO_HEADER[0] + SERVO_HEADER[1] + angle) & 0xFF))
+                try:
+                    self.tx.sendto(packet, (self.args.stm32_ip, SERVO_PORT))
+                except OSError as exc:
+                    self.fail("camera servo UDP send failed: " + str(exc))
+                    return
+                self.pending = {"expected": {"kind": "camera_scan_ack", "angle": angle},
+                                "deadline": time.monotonic() + 3.0}
+                self.get_logger().info("Camera scan angle %d degrees" % angle)
+
+            def _start_transfer_pick(self):
+                if not self.transfer_pick_queue:
+                    self.publish_event("BLOCKS_SECURED", {
+                        "earth": self._transfer_expected[0], "sky": self._transfer_expected[1]})
+                    return
+                class_name, command = self.transfer_pick_queue.pop(0)
+                def visible(detections):
+                    return any(d.cls_name == class_name and d.locked and
+                               d.pose_src == "depth" for d in detections)
+                def pick():
+                    self._begin_commands([command], lambda: self._start_transfer_pick())
+                self._scan_for_scene("transfer target " + class_name, visible, pick,
+                                     timeout=20.0, target_classes=(class_name,))
+
+            def _scene_classes_in_area(self, detections):
+                areas = [d for d in detections if d.cls_name == "block_placement_area" and d.locked]
+                earths = [d for d in detections if d.cls_name == "earth_red" and d.locked]
+                skies = [d for d in detections if d.cls_name == "sky_blue" and d.locked]
+                mustikas = [d for d in detections if d.cls_name == "mustika" and d.locked]
+                def inside(item, area):
+                    x1, y1, x2, y2 = area.bbox
+                    x, y = item.center_px
+                    return x1 <= x <= x2 and y1 <= y <= y2
+                return areas, earths, skies, mustikas, inside
+
+            def _wait_scene(self, label, predicate, callback, timeout=12.0,
+                            target_classes=None):
+                if target_classes is not None:
+                    self.detector.set_active_classes(target_classes)
+                self.waiting = {"label": label, "predicate": predicate, "vision": True,
+                                "callback": callback, "deadline": time.monotonic() + timeout}
+                self.scene_frames = 0
+                self.get_logger().info("Waiting for vision proof: " + label)
+
+            def _begin_commands(self, commands, callback):
+                if self.pending is not None:
+                    self.fail("overlapping actuator command sequence")
+                    return
+                self.command_queue = list(commands)
+                self.pending = {"callback": callback}
+                self._send_next_command()
+
+            def _send_next_command(self):
+                if not self.command_queue:
+                    callback = self.pending["callback"] if self.pending else None
+                    self.pending = None
+                    if callback:
+                        callback()
+                    return
+                command = self.command_queue.pop(0)
+                if isinstance(command, tuple) and command[0] == "sky_servo":
+                    angle = int(command[1])
+                    msg = UInt8()
+                    msg.data = angle
+                    self.sky_servo_pub.publish(msg)
+                    expected = {"kind": "sky_servo_ack", "sequence": None}
+                else:
+                    raw = command.encode("ascii") if isinstance(command, str) else command
+                    try:
+                        self.tx.sendto(raw, self.stm32)
+                    except OSError as exc:
+                        self.fail("UDP command send failed: " + str(exc))
+                        return
+                    expected = "ACT_DONE:" + raw.decode("ascii")
+                self.pending["expected"] = expected
+                self.pending["deadline"] = time.monotonic() + 15.0
+                self.get_logger().info("Waiting STM32 completion: " + str(expected))
+
+            def on_status(self, msg):
+                try:
+                    record = json.loads(msg.data)
+                    text = str(record.get("text", ""))
+                except (json.JSONDecodeError, AttributeError):
+                    return
+                expected = self.pending.get("expected") if self.pending else None
+                if (isinstance(expected, dict) and expected.get("kind") == "camera_scan_ack" and
+                        text == "SERVO_APPLIED:%d" % expected["angle"]):
+                    self.pending = None
+                    self.camera_scan_settle_until = time.monotonic() + CAMERA_SCAN_SETTLE_SECONDS
+                    return
+                if text.startswith("ACT_FAULT:"):
+                    self.fail("STM32 actuator fault: " + text)
+                    return
+                if self.pending and text == self.pending.get("expected"):
+                    self._send_next_command()
+                    return
+                expected = self.pending.get("expected") if self.pending else None
+                if expected and isinstance(expected, dict) and expected.get("kind") == "sky_servo_ack":
+                    if record.get("type") == "COMMAND_SENT" and record.get("command_id") == 4:
+                        expected["sequence"] = record.get("sequence")
+                    elif (record.get("type") == "ACK" and expected.get("sequence") is not None and
+                          record.get("acknowledged_sequence") == expected["sequence"]):
+                        if record.get("result_code") != 0:
+                            self.fail("STM32 rejected Sky servo command")
+                        else:
+                            self._send_next_command()
+
+            def on_fault(self, msg):
+                self.fail("STM32/bridge fault: " + msg.data)
+
+            def disable_motion(self):
+                try:
+                    self.tx.sendto(b"STOP", self.stm32)
+                except OSError:
+                    pass
+                msg = Bool()
+                msg.data = False
+                self.enable_pub.publish(msg)
+
+            def fail(self, reason):
+                if self.failed:
+                    return
+                self.failed = True
+                self.get_logger().error("Full mission stopped: " + reason)
+                self.waiting = None
+                self.pending = None
+                self.camera_scan_active = False
+                self.camera_scan_angles = []
+                self.command_queue.clear()
+                self.disable_motion()
+                self.publish_event("EMERGENCY_STOP", {"detail": reason})
+
+            def _telemetry_ready(self):
+                t = self.telemetry
+                now = time.monotonic()
+                if (t is None or now - self.last_telemetry > 0.30 or
+                        now - self.scan_stamp > 0.50 or not self.scan_valid):
+                    return False
+                # Validity masks must report fresh wheel, IMU and all limit inputs.
+                return bool(t.encoders_valid and t.imu_yaw_valid and
+                            t.cylinder_limits_valid and t.stepper_limits_valid)
+
+            def on_action(self, msg):
+                if self.failed:
+                    return
+                try:
+                    payload = json.loads(msg.payload_json) if msg.payload_json else {}
+                except json.JSONDecodeError:
+                    self.fail("malformed MissionAction payload")
+                    return
+                name = msg.name
+                self.get_logger().info("Mission action: " + name)
+                if name == "stop_and_self_check":
+                    self.disable_motion()
+                    self.selfcheck_started = time.monotonic()
+                    self.waiting = {"label": "fresh sensors/limits", "predicate": lambda _: self._telemetry_ready(),
+                                    "vision": False, "callback": self._selfcheck_ok,
+                                    "deadline": time.monotonic() + 15.0}
+                    return
+                if name.startswith("stop_") or name == "stop_all_and_latch":
+                    self.disable_motion()
+                    return
+                if name == "initialize_mission":
+                    if not self._telemetry_ready():
+                        self.fail("telemetry/limits not fresh during initialize")
+                        return
+                    enabled = Bool()
+                    enabled.data = True
+                    self.enable_pub.publish(enabled)
+                    self.enable_sent = True
+                    self.waiting = {"label": "fresh STM32 command ACK", "vision": False,
+                                    "predicate": lambda _: bool(self.telemetry and
+                                        self.telemetry.accepted_command_seq_valid and
+                                        time.monotonic() - self.last_telemetry < 0.30),
+                                    "callback": lambda: self.publish_event("INITIALIZED"),
+                                    "deadline": time.monotonic() + 5.0}
+                    self.scene_frames = 0
+                    return
+                if name == "wait_for_physical_start_switch":
+                    # The user-selected run mode starts automatically after the verified self-check.
+                    return
+                if name == "descend_or_return_transfer_for_round2":
+                    # This transition stays on L1; translate the task-manager action to its known waypoint alias.
+                    nav = MissionAction()
+                    nav.name = "navigate_transfer_for_round2"
+                    nav.payload_json = msg.payload_json
+                    self.action_forward_pub.publish(nav)
+                    return
+                if name == "navigate_transfer_and_wait_for_tr_handover":
+                    # The waypoint navigator drives to Transfer; use fresh map pose
+                    # confirmation before camera-scanning the Mustika handover.
+                    self.mustika_transfer_pending = True
+                    self.transfer_pose_frames = 0
+                    return
+                if name.startswith("navigate_"):
+                    # Existing br_navigation waypoint navigator owns Nav2 goals and arrival events.
+                    return
+                if name == "wait_direct_block_handover":
+                    self._wait_for_block_handover()
+                    return
+                if name in ("stage_earth_at_l1", "stage_earth_at_l2"):
+                    event = "EARTH_STAGED_L1" if name.endswith("l1") else "EARTH_STAGED_L2"
+                    def area_ready(dets):
+                        return any(d.cls_name == "block_placement_area" and d.locked for d in dets)
+                    def drop_staged_earth():
+                        self._begin_commands(["THA_EARTH"], lambda: self._scan_for_scene(
+                            "Earth released in staging area", lambda dets: self._object_in_area("earth_red", dets),
+                            lambda: self.publish_event(event), timeout=20.0,
+                            target_classes=("earth_red", "block_placement_area")))
+                    self._scan_for_scene("block placement area", area_ready, drop_staged_earth,
+                                         target_classes=("block_placement_area",))
+                    return
+                if name == "build_tower1_next_layer":
+                    self._publish_staged_base("TOWER1_EARTH_BOTTOM_PLACED")
+                    return
+                if name == "build_tower2_next_layer":
+                    self._publish_staged_base("TOWER2_EARTH_BASE_PLACED")
+                    return
+                if name in ("place_tower1_earth_middle", "place_tower2_earth_middle"):
+                    event = "TOWER1_EARTH_MIDDLE_PLACED" if "tower1" in name else "TOWER2_EARTH_MIDDLE_PLACED"
+                    self._begin_commands(["NANG_THAN", "THA_EARTH"],
+                                         lambda: self._confirm_earth_layers(2, lambda: self.publish_event(event)))
+                    return
+                if name in ("place_tower1_sky", "place_tower2_sky"):
+                    if SKY_RED_UP_ANGLE_DEG is None:
+                        self.fail("Sky red-up servo angle is not calibrated")
+                        return
+                    event = "TOWER1_COMPLETE" if "tower1" in name else "TOWER2_COMPLETE"
+                    self._begin_commands(["NANG_THAN", ("sky_servo", SKY_RED_UP_ANGLE_DEG),
+                                          "THA_SKY", "HA_THAN"],
+                                         lambda: self._confirm_tower(lambda: self.publish_event(event)))
+                    return
+                if name == "verify_two_complete_towers_and_shared_area":
+                    self._scan_for_scene("two complete towers incl. shared area", self._two_towers_visible,
+                                         lambda: self.publish_event("SANCTUARY_VERIFIED", {
+                                             "complete_towers": 2, "complete_tower_in_shared_area": True}),
+                                         timeout=30.0,
+                                         target_classes=("earth_red", "sky_blue", "block_placement_area"))
+                    return
+                if name == "support_mustika_for_direct_handover":
+                    self._begin_commands(["GAP_MUSTIKA"], lambda: self.publish_event(
+                        "MUSTIKA_SECURED", {"stable_grip": True}))
+                    return
+                if name == "place_mustika":
+                    def pillar_visible(dets):
+                        return any(d.cls_name == "central_pillar" and d.locked and
+                                   d.pose_src == "depth" for d in dets)
+                    def place_on_pillar():
+                        self._begin_commands(["NANG_THAN", "THA_MUSTIKA"],
+                                             lambda: self._scan_for_scene("Mustika stable in Central Pillar",
+                                                 self._mustika_on_pillar,
+                                                 lambda: self.publish_event("MUSTIKA_ENSHRINED",
+                                                                            {"stable_in_receptacle": True}),
+                                                 target_classes=("mustika", "central_pillar")))
+                    self._scan_for_scene("Central Pillar", pillar_visible, place_on_pillar,
+                                         target_classes=("central_pillar",))
+                    return
+                if name in ("climb_to_l2_for_earth_stage", "climb_to_l2_for_tower2",
+                            "climb_to_l2_for_mustika"):
+                    def start_climb():
+                        self._begin_commands(["LEO_CAU_THANG"],
+                                             lambda: self.publish_event("L2_REACHED"))
+                    self._scan_for_scene("stairs at L1", self._stairs_visible, start_climb,
+                                         timeout=30.0, target_classes=("stairs",))
+                    return
+                if name in ("descend_to_l1_for_round4", "descend_to_l1_for_mustika"):
+                    def start_descent():
+                        self._begin_commands(["XUONG"],
+                                             lambda: self.publish_event("L1_REACHED"))
+                    self._scan_for_scene("stairs at L2", self._stairs_visible, start_descent,
+                                         timeout=30.0, target_classes=("stairs",))
+                    return
+                if name == "mission_complete_continue_safe_until_match_end":
+                    self.disable_motion()
+                    return
+                if name == "stop_and_report_error":
+                    self.fail(str(payload.get("detail", "task manager error")))
+                    return
+                self.fail("no executor mapping for MissionAction: " + name)
+
+            def _selfcheck_ok(self):
+                self.waiting = None
+                self.publish_event("SELF_CHECK_OK")
+                # Fully automatic start after successful preflight; no Space key.
+                self.auto_start_due = time.monotonic() + 0.25
+
+            def _wait_for_block_handover(self):
+                expected = {0: (1, 0), 1: (1, 1), 2: (1, 0), 3: (1, 1)}.get(self.round)
+                if expected is None:
+                    self.fail("invalid transfer round for block handover")
+                    return
+                self._transfer_expected = expected
+                self.transfer_pick_queue = ([ ("earth_red", "GAP_EARTH") ] * expected[0] +
+                                             [ ("sky_blue", "GAP_SKY") ] * expected[1])
+                self._start_transfer_pick()
+
+            def _publish_staged_base(self, event):
+                def ready(dets):
+                    areas, earths, _, _, inside = self._scene_classes_in_area(dets)
+                    return any(any(inside(earth, area) for earth in earths) for area in areas)
+                self._scan_for_scene(event + " scene proof", ready,
+                                     lambda: self.publish_event(event), timeout=20.0,
+                                     target_classes=("earth_red", "block_placement_area"))
+
+            def _confirm_earth_layers(self, count, callback):
+                def ready(dets):
+                    areas, earths, _, _, inside = self._scene_classes_in_area(dets)
+                    return any(sum(inside(earth, area) for earth in earths) >= count for area in areas)
+                self._scan_for_scene("%d Earth in placement area" % count, ready, callback,
+                                     timeout=20.0,
+                                     target_classes=("earth_red", "block_placement_area"))
+
+            def _confirm_tower(self, callback):
+                def ready(dets):
+                    areas, earths, skies, _, inside = self._scene_classes_in_area(dets)
+                    return any(sum(inside(item, area) for item in earths) >= 2 and
+                               any(inside(item, area) for item in skies) for area in areas)
+                self._scan_for_scene("Earth-Earth-Sky tower proof", ready, callback,
+                                     timeout=20.0,
+                                     target_classes=("earth_red", "sky_blue", "block_placement_area"))
+
+            def _two_towers_visible(self, dets):
+                areas, earths, skies, _, inside = self._scene_classes_in_area(dets)
+                complete = [area for area in areas if sum(inside(item, area) for item in earths) >= 2 and
+                            any(inside(item, area) for item in skies)]
+                # At least two independently detected placement regions are needed.
+                return len(complete) >= 2
+
+            def _stairs_visible(self, dets):
+                return any(d.cls_name == "stairs" and d.locked for d in dets)
+
+            def _mustika_visible(self, dets):
+                _, _, _, mustikas, _ = self._scene_classes_in_area(dets)
+                return any(d.locked and d.pose_src == "depth" for d in mustikas)
+
+            def _mustika_on_pillar(self, dets):
+                mustikas = [d for d in dets if d.cls_name == "mustika" and d.locked and
+                            d.pose_src == "depth"]
+                pillars = [d for d in dets if d.cls_name == "central_pillar" and d.locked]
+                for mustika in mustikas:
+                    x, y = mustika.center_px
+                    for pillar in pillars:
+                        x1, y1, x2, y2 = pillar.bbox
+                        if x1 <= x <= x2 and y1 <= y <= y2:
+                            return True
+                return False
+
+            def _object_in_area(self, class_name, dets):
+                areas, earths, skies, mustikas, inside = self._scene_classes_in_area(dets)
+                objects = {"earth_red": earths, "sky_blue": skies, "mustika": mustikas}.get(class_name, [])
+                return any(inside(obj, area) and obj.pose_src == "depth"
+                           for area in areas for obj in objects if obj.locked)
+
+            def on_tick(self):
+                if self.failed:
+                    return
+                self._infer()
+                now = time.monotonic()
+                if self.auto_start_due and now >= self.auto_start_due:
+                    self.auto_start_due = 0.0
+                    self.publish_event("START_SIGNAL")
+                if self.mustika_transfer_pending:
+                    self.transfer_pose_frames = self.transfer_pose_frames + 1 if self._at_transfer_pose() else 0
+                    if self.transfer_pose_frames >= 5:
+                        self.mustika_transfer_pending = False
+                        self._scan_for_scene("Mustika handover visible", self._mustika_visible,
+                                             lambda: self.publish_event("MUSTIKA_HANDOVER_READY"),
+                                             timeout=60.0, target_classes=("mustika",))
+                if self.waiting is not None:
+                    if not self.waiting.get("vision", True):
+                        self.scene_frames = self.scene_frames + 1 if self.waiting["predicate"](self.detections) else 0
+                    if self.scene_frames >= 5:
+                        callback = self.waiting["callback"]
+                        self.waiting = None
+                        self.camera_scan_active = False
+                        self.camera_scan_angles = []
+                        callback()
+                    elif now >= self.waiting["deadline"]:
+                        label = self.waiting["label"]
+                        self.waiting = None
+                        self.fail("timeout waiting for verified " + label)
+                if (self.camera_scan_active and self.pending is None and
+                        now >= self.camera_scan_settle_until):
+                    self._send_next_camera_angle()
+                if self.pending is not None and now >= self.pending.get("deadline", now + 1):
+                    self.fail("timeout waiting for STM32 " + str(self.pending.get("expected", "completion")))
+
+            def destroy_node(self):
+                self.disable_motion()
+                self.tx.close()
+                super().destroy_node()
+
+        return _Node()
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="BR Robocon2027 full mission executor")
+    parser.add_argument("--config", default=str(CAMERA_CONFIG))
+    parser.add_argument("--stm32-ip", default=STM32_IP)
+    parser.add_argument("--motion-port", type=int, default=MOTION_PORT)
+    parser.add_argument("--show-strategy", action="store_true")
+    parser.add_argument("--preflight-only", action="store_true")
+    parser.add_argument("--dry-run", action="store_true", help="khong arm /br/enable; chi chay preflight")
+    parser.add_argument("--no-bringup", action="store_true", help="ket noi ROS 2 da chay san")
+    return parser.parse_args(argv)
+
+
+def _start_bringup() -> subprocess.Popen | None:
+    command = ["ros2", "launch", "br_bringup", "bringup.launch.py",
+               "enable_udp_bridge:=true", "enable_task_manager:=true",
+               "enable_camera:=true", "enable_vision:=false",
+               "enable_lidar_monitor:=true", "enable_localization:=true",
+               "enable_navigation:=true", "enable_slam:=false"]
+    try:
+        return subprocess.Popen(command, cwd=ROOT)
+    except OSError as exc:
+        raise RuntimeError("khong khoi dong duoc ROS bringup; hay source ROS 2 va ros2_ws/install truoc: " + str(exc)) from exc
 
 
 def main(argv=None) -> int:
@@ -424,250 +958,71 @@ def main(argv=None) -> int:
     if args.show_strategy:
         print_strategy()
         return 0
-
-    strategy_errors = validate_strategy_plan()
-    if strategy_errors:
+    errors = validate_strategy_plan()
+    if errors:
         print("[LOI CHIEN THUAT]")
-        for error in strategy_errors:
-            print("  -", error)
+        for error in errors:
+            print(" -", error)
         return 2
-
-    drive = None
-    status_socket = None
-    frames = None
-    result_code = 0
-
+    blockers = full_strategy_blockers()
+    if blockers:
+        print("[PREFLIGHT BLOCKED] Chua gui lenh dieu khien:")
+        for blocker in blockers:
+            print(" -", blocker)
+        return 2
     try:
-        config_path = Path(args.config).resolve()
-        with config_path.open("r", encoding="utf-8") as config_file:
-            config = yaml.safe_load(config_file) or {}
-
-        if args.preflight_only:
-            print("[PREFLIGHT] Kiem tra offline; khong mo camera hoac tao UDP socket.")
-        detector = BlockDetector(str(config_path))
-        if args.mode == "full":
-            blockers = full_strategy_blockers(detector)
-            if blockers:
-                print("[CHUA THE CHAY FULL STRATEGY] Robot giu dung an toan:")
-                for blocker in blockers:
-                    print("  -", blocker)
-                print("Sua STRATEGY o dau file Robocon.py de doi ke hoach tran.")
-                return 2
-            if args.preflight_only:
-                print("[PREFLIGHT OK] Toan bo dieu kien da dat.")
-                return 0
-            print("[READY] Khoi dong camera Astra.")
-        elif args.preflight_only:
-            print("[PREFLIGHT] Earth-approach mode; da doc config, chua mo camera/network.")
-            return 0
-
-        drive = DriveSender(
-            args.stm32_ip,
-            args.motion_port,
-            stale=VISION_MAX_AGE_SECONDS,
-            dry_run=args.dry_run,
-        )
-        openni_path = find_openni(args.openni_path, config.get("openni_path"))
-        frames = astra_frames(int(args.source), openni_path)
-        status_socket = None if args.dry_run else open_status_socket(args.status_port)
-        status_counters = {
-            "motion": 0,
-            "last_motion_log": 0.0,
-            "last_servo_angle": None,
-            "last_servo_ack_time": 0.0,
-        }
-        window = "BR Robocon2027 - Earth Auto"
-        scan_angle = SERVO_MIN_DEG
-        scan_direction = 1
-        scan_frames = 0
-        scanning = True
-        locked_angle = None
-        target_id = None
-        near_frames = 0
-        arrived = False
-        last_log = 0.0
-
-        if not args.dry_run:
-            status_counters["last_servo_angle"] = None
-            if not drive.send_raw(build_servo_packet(scan_angle),
-                                  (args.stm32_ip, args.servo_port)):
-                raise RuntimeError("Khong gui duoc goc servo dau tien")
-        servo_command_time = time.monotonic()
-        servo_retries = 0
-        print(f"[SCAN] MG995 bat dau quet {SERVO_MIN_DEG}-{SERVO_MAX_DEG} do")
-        print("[AUTO] Banh dung khi tim; se tu chay sau khi khoa earth_red.")
-
-        for color, depth in frames:
-            frame_started = time.monotonic()
-            detections = detector.detect(color, depth)
-            now = time.monotonic()
-            drain_status(status_socket, status_counters)
-
-            if scanning:
-                drive.set(0, 0)
-                acknowledged = (
-                    args.dry_run
-                    or status_counters["last_servo_angle"] == str(scan_angle)
-                )
-                if not acknowledged:
-                    target = None
-                    state = f"CHO XAC NHAN SERVO {scan_angle}"
-                    scan_frames = 0
-                    if now - servo_command_time >= 0.35:
-                        if servo_retries >= SERVO_MAX_RETRIES:
-                            raise RuntimeError(f"Khong nhan duoc xac nhan MG995 goc {scan_angle}")
-                        status_counters["last_servo_angle"] = None
-                        if not drive.send_raw(build_servo_packet(scan_angle),
-                                              (args.stm32_ip, args.servo_port)):
-                            raise RuntimeError("Mat ket noi khi gui goc MG995")
-                        servo_command_time = now
-                        servo_retries += 1
-                else:
-                    ack_time = servo_command_time if args.dry_run else status_counters["last_servo_ack_time"]
-                    if now - ack_time < SERVO_SETTLE_SECONDS:
-                        target = None
-                        state = f"CHO SERVO ON DINH {scan_angle}"
-                        scan_frames = 0
-                    else:
-                        target = locked_earth(detections)
-                        if target is not None:
-                            scanning = False
-                            locked_angle = scan_angle
-                            target_id = target.track_id
-                            near_frames = 0
-                            print(f"[LOCK] earth_red id={target_id} goc lenh MG995={locked_angle} do")
-                            state = "DA KHOA EARTH"
-                        else:
-                            state = "QUET TIM EARTH"
-                            scan_frames += 1
-                            if scan_frames >= FRAMES_PER_SCAN_STEP:
-                                scan_angle, scan_direction = next_scan_angle(scan_angle, scan_direction)
-                                status_counters["last_servo_angle"] = None
-                                if not drive.send_raw(build_servo_packet(scan_angle),
-                                                      (args.stm32_ip, args.servo_port)):
-                                    raise RuntimeError("Mat ket noi khi gui goc MG995")
-                                servo_command_time = now
-                                servo_retries = 0
-                                scan_frames = 0
-            else:
-                target = locked_earth(detections, target_id)
-                if target is None:
-                    drive.set(0, 0)
-                    near_frames = 0
-                    state = "MAT EARTH -> DUNG, CHO NHAN LAI"
-                elif now - frame_started > VISION_MAX_AGE_SECONDS:
-                    drive.set(0, 0)
-                    near_frames = 0
-                    state = "XU LY ANH CHAM -> DUNG"
-                else:
-                    target_id = target.track_id
-                    servo_acknowledged = (
-                        args.dry_run
-                        or status_counters["last_servo_angle"] == str(scan_angle)
-                    )
-                    servo_state = ""
-                    servo_wait_timed_out = False
-                    if servo_acknowledged:
-                        locked_angle = scan_angle
-                        servo_retries = 0
-                        desired_angle = track_servo_angle(
-                            target,
-                            locked_angle,
-                            center_x=detector.K[2],
-                            focal_x=detector.K[0],
-                        )
-                        if (desired_angle != scan_angle and
-                                now - servo_command_time >= SERVO_TRACK_PERIOD_SECONDS):
-                            scan_angle = desired_angle
-                            status_counters["last_servo_angle"] = None
-                            if not drive.send_raw(
-                                build_servo_packet(scan_angle),
-                                (args.stm32_ip, args.servo_port),
-                            ):
-                                raise RuntimeError("Mat ket noi khi gui goc MG995")
-                            servo_command_time = now
-                            servo_retries = 0
-                            servo_state = f"CAN GIUA EARTH -> SERVO {scan_angle}"
-                    else:
-                        servo_state = f"CHO ACK SERVO {scan_angle}"
-                        if now - servo_command_time >= SERVO_ACK_TIMEOUT_SECONDS:
-                            servo_wait_timed_out = True
-                            drive.set(0, 0)
-                            if servo_retries >= SERVO_MAX_RETRIES:
-                                raise RuntimeError(
-                                    f"Khong nhan duoc xac nhan MG995 goc {scan_angle}"
-                                )
-                            status_counters["last_servo_angle"] = None
-                            if not drive.send_raw(
-                                build_servo_packet(scan_angle),
-                                (args.stm32_ip, args.servo_port),
-                            ):
-                                raise RuntimeError("Mat ket noi khi gui goc MG995")
-                            servo_command_time = now
-                            servo_retries += 1
-
-                    # Keep the base turning/advancing from the last acknowledged
-                    # pan angle while a small camera correction is in flight.
-                    if servo_wait_timed_out:
-                        speed, steer, state, near_frames, reached = (
-                            0, 0, f"CHO ACK SERVO {scan_angle}", near_frames, False
-                        )
-                    else:
-                        speed, steer, state, near_frames, reached = motion_for_target(
-                            target, locked_angle, near_frames
-                        )
-                    drive.set(speed, steer)
-                    if servo_state:
-                        state = f"{state} | {servo_state}"
-                    if reached:
-                        arrived = True
-                        drive.set(0, 0)
-                if arrived:
-                    drive.set(0, 0)
-                    state = "DA DEN 40 CM"
-
-            if now - last_log >= 0.5:
-                command = drive.current()
-                print(f"[{'DRY' if args.dry_run else 'AUTO'}] {state} "
-                      f"speed={command[0]} mm/s steer={command[1]} mrad/s "
-                      f"servo={locked_angle if locked_angle is not None else scan_angle} deg")
-                last_log = now
-
-            view = detector.draw(color, detections)
-            label = "AUTO: QUET EARTH" if scanning else f"AUTO: {state}"
-            cv2.putText(view, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
-                        (0, 255, 255), 2)
-            cv2.putText(view, f"servo={locked_angle if locked_angle is not None else scan_angle} deg",
-                        (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
-            cv2.putText(view, "Q/ESC: STOP", (10, 90), cv2.FONT_HERSHEY_SIMPLEX,
-                        0.6, (0, 255, 255), 2)
-            cv2.imshow(window, view)
-            key = cv2.waitKey(1) & 0xFF
-            if key in (ord("q"), 27):
-                break
-            if cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
-                break
-        else:
-            result_code = 1
-    except KeyboardInterrupt:
-        print("\nCtrl+C -> DUNG XE")
+        detector = MultiModelDetector(Path(args.config).resolve(), VISION_ASSETS)
     except Exception as exc:
-        import traceback
-        traceback.print_exc()
-        print("[LOI]", exc)
-        result_code = 1
-    finally:
-        if drive is not None:
-            drive.set(0, 0)
-            drive.close()
-        if status_socket is not None:
-            status_socket.close()
-        if frames is not None and hasattr(frames, "close"):
-            frames.close()
-        cv2.destroyAllWindows()
-        print("Da dung.")
+        print("[PREFLIGHT BLOCKED] Model checkpoint khong hop le:", exc)
+        return 2
+    blockers = full_strategy_blockers(detector)
+    if blockers:
+        detector.close()
+        print("[PREFLIGHT BLOCKED] Chua gui lenh dieu khien:")
+        for blocker in blockers:
+            print(" -", blocker)
+        return 2
+    if args.preflight_only or args.dry_run:
+        detector.close()
+        print("[PREFLIGHT OK] Model va cac gate tinh da dat; dry-run khong arm robot.")
+        return 0
 
-    return result_code
+    bringup = None
+    node = None
+    try:
+        import rclpy
+        from rclpy.executors import SingleThreadedExecutor
+        rclpy.init(args=None)
+        node = FullMissionExecutorNode(detector, args)
+        # Subscribe before launch so the initial Task Manager action cannot be missed.
+        if not args.no_bringup:
+            bringup = _start_bringup()
+        executor = SingleThreadedExecutor()
+        executor.add_node(node)
+        print("[READY] Mission executor dang cho self-check ROS/STM32; startup se tu dong.")
+        try:
+            executor.spin()
+        except KeyboardInterrupt:
+            print("Ctrl+C -> STOP va dung mission")
+        finally:
+            executor.remove_node(node)
+            node.destroy_node()
+            rclpy.shutdown()
+    except Exception as exc:
+        print("[MISSION ERROR]", exc)
+        if node is not None:
+            node.disable_motion()
+            node.destroy_node()
+        return 1
+    finally:
+        detector.close()
+        if bringup is not None and bringup.poll() is None:
+            bringup.terminate()
+            try:
+                bringup.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                bringup.kill()
+    return 0
 
 
 if __name__ == "__main__":

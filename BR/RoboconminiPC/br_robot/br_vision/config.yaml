@@ -31,9 +31,9 @@ intrinsics:
 
 # --- Vi tri camera tren robot (m / do), he robot: x truoc, y trai, z len ---
 mount:
-  x: 0.0
-  y: 0.0
-  z: 0.0
+  x: 0.0  # chua do khoang lui/tien so voi tam robot
+  y: 0.0  # camera nam tren duong giua robot
+  z: 0.5  # tam camera cao 50 cm so voi mat phang robot
   roll: 0.0
   pitch: 0.0
   yaw: 0.0

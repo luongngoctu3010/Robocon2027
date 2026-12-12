@@ -726,7 +726,1028 @@ static void sensorhubInputHdlr(sh2_t *pSh2, uint8_t *payload, uint16_t len, uint
                 event.timestamp_uS = touSTimestamp(timestamp, referenceDelta, delay);
                 event.delay_uS = (referenceDelta + delay) * 100;
                 event.reportId = reportId;
-       …8204 tokens truncated…peration
+                memcpy(event.report, pReport, reportLen);
+                event.len = reportLen;
+                if (pSh2->sensorCallback != 0) {
+                    pSh2->sensorCallback(pSh2->sensorCookie, &event);
+                }
+            }
+            
+            // Move to next report in the payload
+            cursor += reportLen;
+        }
+    }
+}
+
+static void sensorhubInputNormalHdlr(void *cookie, uint8_t *payload, uint16_t len, uint32_t timestamp)
+{
+    sh2_t *pSh2 = (sh2_t *)cookie;
+
+    sensorhubInputHdlr(pSh2, payload, len, timestamp);
+}
+
+static void sensorhubInputWakeHdlr(void *cookie, uint8_t *payload, uint16_t len, uint32_t timestamp)
+{
+    sh2_t *pSh2 = (sh2_t *)cookie;
+    
+    sensorhubInputHdlr(pSh2, payload, len, timestamp);
+}
+
+static void sensorhubInputGyroRvHdlr(void *cookie, uint8_t *payload, uint16_t len, uint32_t timestamp)
+{
+    sh2_t *pSh2 = (sh2_t *)cookie;
+    sh2_SensorEvent_t event;
+    uint16_t cursor = 0;
+
+    uint8_t reportId = SH2_GYRO_INTEGRATED_RV;
+    uint8_t reportLen = getReportLen(reportId);
+
+    while (cursor < len) {
+        event.timestamp_uS = timestamp;
+        event.reportId = reportId;
+        memcpy(event.report, payload+cursor, reportLen);
+        event.len = reportLen;
+
+        if (pSh2->sensorCallback != 0) {
+            pSh2->sensorCallback(pSh2->sensorCookie, &event);
+        }
+
+        cursor += reportLen;
+    }
+}
+
+static void executableDeviceHdlr(void *cookie, uint8_t *payload, uint16_t len, uint32_t timestamp)
+{
+    (void)timestamp;  // unused
+    
+    sh2_t *pSh2 = (sh2_t *)cookie;
+
+    // Discard if length is bad
+    if (len != 1) {
+        pSh2->execBadPayload++;
+        return;
+    }
+    
+    switch (payload[0]) {
+        case EXECUTABLE_DEVICE_RESP_RESET_COMPLETE:
+            // reset process is now done.
+            pSh2->resetComplete = true;
+            
+            // Send reset event to SH2 operation processor.
+            // Some commands may handle themselves.  Most will be aborted with SH2_ERR.
+            opOnReset(pSh2);
+
+            // Notify client that reset is complete.
+            sh2AsyncEvent.eventId = SH2_RESET;
+            if (pSh2->eventCallback) {
+                pSh2->eventCallback(pSh2->eventCookie, &sh2AsyncEvent);
+            }
+            break;
+        default:
+            pSh2->execBadPayload++;
+            break;
+    }
+}
+
+static int sendExecutable(sh2_t *pSh2, uint8_t cmd)
+{
+    return shtp_send(pSh2->pShtp, CHAN_EXECUTABLE_DEVICE, &cmd, 1);
+}
+
+static int sendCtrl(sh2_t *pSh2, const uint8_t *data, uint16_t len)
+{
+    return shtp_send(pSh2->pShtp, CHAN_SENSORHUB_CONTROL, data, len);
+}
+
+static int16_t toQ14(double x)
+{
+    int16_t retval = (int16_t)(x * (1<<14));
+    
+    return retval;
+}
+
+// ------------------------------------------------------------------------
+// Get Product ID support
+
+// Get Product ID Op handler
+static int getProdIdStart(sh2_t *pSh2)
+{
+    int rc = SH2_OK;
+    ProdIdReq_t req;
+    
+    pSh2->opData.getProdIds.nextEntry = 0;
+    pSh2->opData.getProdIds.expectedEntries = 4;  // Most products supply 4 product ids.
+                                                // When the first arrives, we'll know if
+                                                // we need to adjust this.
+    
+    // Set up request to issue
+    memset(&req, 0, sizeof(req));
+    req.reportId = SENSORHUB_PROD_ID_REQ;
+    rc = sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+
+    return rc;
+}
+
+static void getProdIdRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len;  // unused
+    
+    ProdIdResp_t *resp = (ProdIdResp_t *)payload;
+    
+    // skip this if it isn't the product id response.
+    if (resp->reportId != SENSORHUB_PROD_ID_RESP) return;
+
+    // Store this product id, if we can
+    sh2_ProductIds_t *pProdIds = pSh2->opData.getProdIds.pProdIds;
+    
+    if (pProdIds) {
+        // Store the product id response
+        if (pSh2->opData.getProdIds.nextEntry < pSh2->opData.getProdIds.expectedEntries) {
+            sh2_ProductId_t *pProdId = &pProdIds->entry[pSh2->opData.getProdIds.nextEntry];
+            
+            pProdId->resetCause = resp->resetCause;
+            pProdId->swVersionMajor = resp->swVerMajor;
+            pProdId->swVersionMinor = resp->swVerMinor;
+            pProdId->swPartNumber = resp->swPartNumber;
+            pProdId->swBuildNumber = resp->swBuildNumber;
+            pProdId->swVersionPatch = resp->swVerPatch;
+            pProdId->reserved0 = resp->reserved0;
+            pProdId->reserved1 = resp->reserved1;
+
+            if ((pProdId->swPartNumber == 10004095) ||
+                (pProdId->swPartNumber == 10004818) ||
+                (pProdId->swPartNumber == 10005028)) {
+                // FSP200 has 5 product id entries
+                pSh2->opData.getProdIds.expectedEntries = 5;
+            }
+
+
+            pSh2->opData.getProdIds.nextEntry++;
+        }
+    }
+
+    // Complete this operation if there is no storage for more product ids
+    if ((pSh2->opData.getProdIds.pProdIds == 0) ||
+        (pSh2->opData.getProdIds.nextEntry >= pSh2->opData.getProdIds.expectedEntries)) {
+        
+        pSh2->opData.getProdIds.pProdIds->numEntries = pSh2->opData.getProdIds.nextEntry;
+        opCompleted(pSh2, SH2_OK);
+    }
+
+    return;
+}
+
+const sh2_Op_t getProdIdOp = {
+    .start = getProdIdStart,
+    .rx = getProdIdRx,
+};
+
+// ------------------------------------------------------------------------
+// Set Sensor Config
+
+static int getSensorConfigStart(sh2_t *pSh2)
+{
+    int rc = SH2_OK;
+    GetFeatureReq_t req;
+    
+    // set up request to issue
+    memset(&req, 0, sizeof(req));
+    req.reportId = SENSORHUB_GET_FEATURE_REQ;
+    req.featureReportId = pSh2->opData.getSensorConfig.sensorId;
+    rc = sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+
+    return rc;
+}
+
+static void getSensorConfigRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    GetFeatureResp_t *resp = (GetFeatureResp_t *)payload;
+    sh2_SensorConfig_t *pConfig;
+    
+    // skip this if it isn't the response we're waiting for.
+    if (resp->reportId != SENSORHUB_GET_FEATURE_RESP) return;
+    if (resp->featureReportId != pSh2->opData.getSensorConfig.sensorId) return;
+
+    // Copy out data
+    pConfig = pSh2->opData.getSensorConfig.pConfig;
+    
+    pConfig->changeSensitivityEnabled = ((resp->flags & FEAT_CHANGE_SENSITIVITY_ENABLED) != 0);
+    pConfig->changeSensitivityRelative = ((resp->flags & FEAT_CHANGE_SENSITIVITY_RELATIVE) != 0);
+    pConfig->wakeupEnabled = ((resp->flags & FEAT_WAKE_ENABLED) != 0);
+    pConfig->alwaysOnEnabled = ((resp->flags & FEAT_ALWAYS_ON_ENABLED) != 0);
+    pConfig->sniffEnabled = ((resp->flags & FEAT_SNIFF_ENABLED) !=0);
+    pConfig->changeSensitivity = resp->changeSensitivity;
+    pConfig->reportInterval_us = resp->reportInterval_uS;
+    pConfig->batchInterval_us = resp->batchInterval_uS;
+    pConfig->sensorSpecific = resp->sensorSpecific;
+
+    // Complete this operation
+    opCompleted(pSh2, SH2_OK);
+
+    return;
+}
+
+const sh2_Op_t getSensorConfigOp = {
+    .start = getSensorConfigStart,
+    .rx = getSensorConfigRx,
+};
+
+// ------------------------------------------------------------------------
+// Set Sensor Config
+
+// SENSORHUB_SET_FEATURE_CMD
+#define SENSORHUB_SET_FEATURE_CMD    (0xFD)
+typedef PACKED_STRUCT {
+    uint8_t reportId;             // 0xFD
+    uint8_t featureReportId;      // sensor id
+    uint8_t flags;                // FEAT_... values
+    uint16_t changeSensitivity;
+    uint32_t reportInterval_uS;
+    uint32_t batchInterval_uS;
+    uint32_t sensorSpecific;
+} SetFeatureReport_t;
+
+static int setSensorConfigStart(sh2_t *pSh2)
+{
+    SetFeatureReport_t req;
+    uint8_t flags = 0;
+    int rc;
+    sh2_SensorConfig_t *pConfig = pSh2->opData.getSensorConfig.pConfig;
+    
+    if (pConfig->changeSensitivityEnabled)  flags |= FEAT_CHANGE_SENSITIVITY_ENABLED;
+    if (pConfig->changeSensitivityRelative) flags |= FEAT_CHANGE_SENSITIVITY_RELATIVE;
+    if (pConfig->wakeupEnabled)             flags |= FEAT_WAKE_ENABLED;
+    if (pConfig->alwaysOnEnabled)           flags |= FEAT_ALWAYS_ON_ENABLED;
+    if (pConfig->sniffEnabled)              flags |= FEAT_SNIFF_ENABLED;
+
+    memset(&req, 0, sizeof(req));
+    req.reportId = SENSORHUB_SET_FEATURE_CMD;
+    req.featureReportId = pSh2->opData.setSensorConfig.sensorId;
+    req.flags = flags;
+    req.changeSensitivity = pConfig->changeSensitivity;
+    req.reportInterval_uS = pConfig->reportInterval_us;
+    req.batchInterval_uS = pConfig->batchInterval_us;
+    req.sensorSpecific = pConfig->sensorSpecific;
+
+    rc = sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+    opCompleted(pSh2, rc);
+
+    return rc;
+}
+
+const sh2_Op_t setSensorConfigOp = {
+    .start = setSensorConfigStart,
+};
+
+// ------------------------------------------------------------------------
+// Get FRS.
+
+
+static int getFrsStart(sh2_t *pSh2)
+{
+    int rc = SH2_OK;
+    FrsReadReq_t req;
+
+    pSh2->opData.getFrs.nextOffset = 0;
+    
+    // set up request to issue
+    memset(&req, 0, sizeof(req));
+    req.reportId = SENSORHUB_FRS_READ_REQ;
+    req.reserved = 0;
+    req.readOffset = 0; // read from start
+    req.frsType = pSh2->opData.getFrs.frsType;
+    req.blockSize = 0;  // read all avail data
+
+    rc = sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+
+    return rc;
+}
+
+static void getFrsRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    FrsReadResp_t *resp = (FrsReadResp_t *)payload;
+    uint8_t status;
+
+    // skip this if it isn't the response we're looking for
+    if (resp->reportId != SENSORHUB_FRS_READ_RESP) return;
+
+    // Check for errors: Unrecognized FRS type, Busy, Out of range, Device error
+    status = FRS_READ_STATUS(resp->len_status);
+    if ((status == FRS_READ_STATUS_UNRECOGNIZED_FRS_TYPE) ||
+        (status == FRS_READ_STATUS_BUSY) ||
+        (status == FRS_READ_STATUS_OFFSET_OUT_OF_RANGE) ||
+        (status == FRS_READ_STATUS_DEVICE_ERROR)
+        ) {
+        // Operation failed
+        opCompleted(pSh2, SH2_ERR_HUB);
+        return;
+    }
+
+    if (status == FRS_READ_STATUS_RECORD_EMPTY) {
+        // Empty record, return zero length.
+        *(pSh2->opData.getFrs.pWords) = 0;
+        opCompleted(pSh2, SH2_OK);
+    }
+
+    // Store the contents from this response
+    uint16_t offset = resp->wordOffset;
+
+    // check for missed offsets, resulting in error.
+    if (offset != pSh2->opData.getFrs.nextOffset) {
+        // Some data was dropped.
+        *(pSh2->opData.getFrs.pWords) = 0;
+        opCompleted(pSh2, SH2_ERR_IO);
+    }
+    
+    // store first word, if we have room
+    if ((*(pSh2->opData.getFrs.pWords) == 0) ||
+        (offset <= *(pSh2->opData.getFrs.pWords))) {
+        pSh2->opData.getFrs.pData[offset] = resp->data0;
+        pSh2->opData.getFrs.nextOffset = offset+1;
+    }
+
+    // store second word if there is one and we have room
+    if ((FRS_READ_DATALEN(resp->len_status) == 2)  &&
+        ((*(pSh2->opData.getFrs.pWords) == 0) ||
+         (offset <= *(pSh2->opData.getFrs.pWords)))) {
+        pSh2->opData.getFrs.pData[offset+1] = resp->data1;
+        pSh2->opData.getFrs.nextOffset = offset+2;
+    }
+
+    // If read is done, complete the operation
+    if ((status == FRS_READ_STATUS_READ_RECORD_COMPLETED) ||
+        (status == FRS_READ_STATUS_READ_BLOCK_COMPLETED) ||
+        (status == FRS_READ_STATUS_READ_BLOCK_AND_RECORD_COMPLETED)) {
+        *(pSh2->opData.getFrs.pWords) = pSh2->opData.getFrs.nextOffset;
+
+        opCompleted(pSh2, SH2_OK);
+    }
+
+    return;
+}
+
+const sh2_Op_t getFrsOp = {
+    .start = getFrsStart,
+    .rx = getFrsRx,
+};
+
+// ------------------------------------------------------------------------
+// Support for sh2_getMetadata
+
+static const struct {
+    sh2_SensorId_t sensorId;
+    uint16_t recordId;
+} sensorToRecordMap[] = {
+    { SH2_RAW_ACCELEROMETER,            FRS_ID_META_RAW_ACCELEROMETER },
+    { SH2_ACCELEROMETER,                FRS_ID_META_ACCELEROMETER },
+    { SH2_LINEAR_ACCELERATION,          FRS_ID_META_LINEAR_ACCELERATION },
+    { SH2_GRAVITY,                      FRS_ID_META_GRAVITY },
+    { SH2_RAW_GYROSCOPE,                FRS_ID_META_RAW_GYROSCOPE },
+    { SH2_GYROSCOPE_CALIBRATED,         FRS_ID_META_GYROSCOPE_CALIBRATED },
+    { SH2_GYROSCOPE_UNCALIBRATED,       FRS_ID_META_GYROSCOPE_UNCALIBRATED },
+    { SH2_RAW_MAGNETOMETER,             FRS_ID_META_RAW_MAGNETOMETER },
+    { SH2_MAGNETIC_FIELD_CALIBRATED,    FRS_ID_META_MAGNETIC_FIELD_CALIBRATED },
+    { SH2_MAGNETIC_FIELD_UNCALIBRATED,  FRS_ID_META_MAGNETIC_FIELD_UNCALIBRATED },
+    { SH2_ROTATION_VECTOR,              FRS_ID_META_ROTATION_VECTOR },
+    { SH2_GAME_ROTATION_VECTOR,         FRS_ID_META_GAME_ROTATION_VECTOR },
+    { SH2_GEOMAGNETIC_ROTATION_VECTOR,  FRS_ID_META_GEOMAGNETIC_ROTATION_VECTOR },
+    { SH2_PRESSURE,                     FRS_ID_META_PRESSURE },
+    { SH2_AMBIENT_LIGHT,                FRS_ID_META_AMBIENT_LIGHT },
+    { SH2_HUMIDITY,                     FRS_ID_META_HUMIDITY },
+    { SH2_PROXIMITY,                    FRS_ID_META_PROXIMITY },
+    { SH2_TEMPERATURE,                  FRS_ID_META_TEMPERATURE },
+    { SH2_TAP_DETECTOR,                 FRS_ID_META_TAP_DETECTOR },
+    { SH2_STEP_DETECTOR,                FRS_ID_META_STEP_DETECTOR },
+    { SH2_STEP_COUNTER,                 FRS_ID_META_STEP_COUNTER },
+    { SH2_SIGNIFICANT_MOTION,           FRS_ID_META_SIGNIFICANT_MOTION },
+    { SH2_STABILITY_CLASSIFIER,         FRS_ID_META_STABILITY_CLASSIFIER },
+    { SH2_SHAKE_DETECTOR,               FRS_ID_META_SHAKE_DETECTOR },
+    { SH2_FLIP_DETECTOR,                FRS_ID_META_FLIP_DETECTOR },
+    { SH2_PICKUP_DETECTOR,              FRS_ID_META_PICKUP_DETECTOR },
+    { SH2_STABILITY_DETECTOR,           FRS_ID_META_STABILITY_DETECTOR },
+    { SH2_PERSONAL_ACTIVITY_CLASSIFIER, FRS_ID_META_PERSONAL_ACTIVITY_CLASSIFIER },
+    { SH2_SLEEP_DETECTOR,               FRS_ID_META_SLEEP_DETECTOR },
+    { SH2_TILT_DETECTOR,                FRS_ID_META_TILT_DETECTOR },
+    { SH2_POCKET_DETECTOR,              FRS_ID_META_POCKET_DETECTOR },
+    { SH2_CIRCLE_DETECTOR,              FRS_ID_META_CIRCLE_DETECTOR },
+};
+
+static void stuffMetadata(sh2_SensorMetadata_t *pData, uint32_t *frsData)
+{
+    // Populate the sensorMetadata structure with results
+    pData->meVersion        = (frsData[0] >> 0) & 0xFF;
+    pData->mhVersion        = (frsData[0] >> 8) & 0xFF;
+    pData->shVersion        = (frsData[0] >> 16) & 0xFF;
+    pData->range            = frsData[1];
+    pData->resolution       = frsData[2];
+    pData->power_mA         = (frsData[3] >> 0) & 0xFFFF;    // 16.10 format
+    pData->revision         = (frsData[3] >> 16) & 0xFFFF;
+    pData->minPeriod_uS     = frsData[4];
+    pData->maxPeriod_uS     = 0;  // ...unless reading format 4 metadata below
+    pData->fifoMax          = (frsData[5] >> 0) & 0xFFFF;
+    pData->fifoReserved     = (frsData[5] >> 16) & 0xFFFF;
+    pData->batchBufferBytes = (frsData[6] >> 0) & 0xFFFF;;
+    pData->vendorIdLen      = (frsData[6] >> 16) & 0xFFFF;
+
+    // Init fields that may not be present, depending on metadata revision
+    pData->qPoint1           = 0;
+    pData->qPoint2           = 0;
+    pData->qPoint3           = 0;
+    pData->sensorSpecificLen = 0;
+    strcpy(pData->vendorId, ""); // init with empty string in case vendorIdLen == 0
+
+    int vendorIdOffset = 8;
+    // Get revision-specific fields
+    if (pData->revision == 0) {
+        // No fixed fields, vendor id copied after if-else block
+    }
+    else if (pData->revision == 1) {
+        pData->qPoint1        = (frsData[7] >> 0) & 0xFFFF;
+        pData->qPoint2        = (frsData[7] >> 16) & 0xFFFF;
+    }
+    else if (pData->revision == 2) {
+        pData->qPoint1        = (frsData[7] >> 0) & 0xFFFF;
+        pData->qPoint2        = (frsData[7] >> 16) & 0xFFFF;
+        pData->sensorSpecificLen = (frsData[8] >> 0) & 0xFFFF;
+        memcpy(pData->sensorSpecific, (uint8_t *)&frsData[9], pData->sensorSpecificLen);
+        vendorIdOffset = 9 + ((pData->sensorSpecificLen+3)/4); // 9 + one word for every 4 bytes of SS data
+    }
+    else if (pData->revision == 3) {
+        pData->qPoint1        = (frsData[7] >> 0) & 0xFFFF;
+        pData->qPoint2        = (frsData[7] >> 16) & 0xFFFF;
+        pData->sensorSpecificLen = (frsData[8] >> 0) & 0xFFFF;
+        pData->qPoint3        = (frsData[8] >> 16) & 0xFFFF;
+        memcpy(pData->sensorSpecific, (uint8_t *)&frsData[9], pData->sensorSpecificLen);
+        vendorIdOffset = 9 + ((pData->sensorSpecificLen+3)/4); // 9 + one word for every 4 bytes of SS data
+    }
+    else if (pData->revision == 4) {
+        pData->qPoint1        = (frsData[7] >> 0) & 0xFFFF;
+        pData->qPoint2        = (frsData[7] >> 16) & 0xFFFF;
+        pData->sensorSpecificLen = (frsData[8] >> 0) & 0xFFFF;
+        pData->qPoint3        = (frsData[8] >> 16) & 0xFFFF;
+        pData->maxPeriod_uS   = frsData[9];
+        memcpy(pData->sensorSpecific, (uint8_t *)&frsData[10], pData->sensorSpecificLen);
+        vendorIdOffset = 10 + ((pData->sensorSpecificLen+3)/4); // 9 + one word for every 4 bytes of SS data
+    }
+    else {
+        // Unrecognized revision!
+    }
+
+    // Copy vendor id
+    memcpy(pData->vendorId, (uint8_t *)&frsData[vendorIdOffset],
+           pData->vendorIdLen);
+}
+
+// ------------------------------------------------------------------------
+// Set FRS.
+
+static int setFrsStart(sh2_t *pSh2)
+{
+    int rc = SH2_OK;
+    FrsWriteReq_t req;
+
+    pSh2->opData.setFrs.offset = 0;
+    
+    // set up request to issue
+    memset(&req, 0, sizeof(req));
+    req.reportId = SENSORHUB_FRS_WRITE_REQ;
+    req.reserved = 0;
+    req.length = pSh2->opData.setFrs.words;
+    req.frsType = pSh2->opData.getFrs.frsType;
+
+    rc = sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+
+    return rc;
+}
+
+static void setFrsRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    FrsWriteResp_t *resp = (FrsWriteResp_t *)payload;
+    FrsWriteDataReq_t req;
+    uint8_t status;
+    bool sendMoreData = false;
+    bool completed = false;
+    int rc = SH2_OK;
+
+    // skip this if it isn't the response we're looking for.
+    if (resp->reportId != SENSORHUB_FRS_WRITE_RESP) return;
+
+    // Check for errors: Unrecognized FRS type, Busy, Out of range, Device error
+    status = resp->status;
+    switch(status) {
+        case FRS_WRITE_STATUS_RECEIVED:
+        case FRS_WRITE_STATUS_READY:
+            sendMoreData = true;
+            break;
+        case FRS_WRITE_STATUS_UNRECOGNIZED_FRS_TYPE:
+        case FRS_WRITE_STATUS_BUSY:
+        case FRS_WRITE_STATUS_FAILED:
+        case FRS_WRITE_STATUS_NOT_READY:
+        case FRS_WRITE_STATUS_INVALID_LENGTH:
+        case FRS_WRITE_STATUS_INVALID_RECORD:
+        case FRS_WRITE_STATUS_DEVICE_ERROR:
+        case FRS_WRITE_STATUS_READ_ONLY:
+            rc = SH2_ERR_HUB;
+            completed = true;
+            break;
+        case FRS_WRITE_STATUS_WRITE_COMPLETED:
+            // Successful completion
+            rc = SH2_OK;
+            completed = true;
+            break;
+        case FRS_WRITE_STATUS_RECORD_VALID:
+            // That's nice, keep waiting
+            break;
+    }
+
+    // if we should send more data, do it.
+    if (sendMoreData &&
+        (pSh2->opData.setFrs.offset < pSh2->opData.setFrs.words)) {
+        uint16_t offset = pSh2->opData.setFrs.offset;
+        
+        memset(&req, 0, sizeof(req));
+        req.reportId = SENSORHUB_FRS_WRITE_DATA_REQ;
+        req.reserved = 0;
+        req.offset = offset;
+        req.data0 = pSh2->opData.setFrs.pData[offset++];
+        if (offset < pSh2->opData.setFrs.words) {
+            req.data1 = pSh2->opData.setFrs.pData[offset++];
+        } else {
+            req.data1 = 0;
+        }
+        pSh2->opData.setFrs.offset = offset;
+        
+        rc = sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+    }
+
+    // if the operation is done or has to be aborted, complete it
+    if (completed) {
+        opCompleted(pSh2, rc);
+    }
+
+    return;
+}
+
+const sh2_Op_t setFrsOp = {
+    .start = setFrsStart,
+    .rx = setFrsRx,
+};
+
+// ------------------------------------------------------------------------
+// Support for sending commands
+
+static int sendCmd(sh2_t *pSh2, uint8_t cmd, uint8_t p[COMMAND_PARAMS])
+{
+    int rc = SH2_OK;
+    CommandReq_t req;
+
+    // Clear request structure
+    memset(&req, 0, sizeof(req));
+    
+    // Create a command sequence number for this command
+    pSh2->lastCmdId = cmd;
+    pSh2->cmdSeq = pSh2->nextCmdSeq++;
+    
+    // set up request to issue
+    req.reportId = SENSORHUB_COMMAND_REQ;
+    req.seq = pSh2->cmdSeq;
+    req.command = cmd;
+    for (int n = 0; n < COMMAND_PARAMS; n++) {
+        req.p[n] = p[n];
+    }
+    rc = sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+    
+    return rc;
+}
+
+// Send a command with 0 parameters
+static int sendCmd0(sh2_t *pSh2, uint8_t cmd)
+{
+    uint8_t p[COMMAND_PARAMS];
+
+    memset(p, 0, COMMAND_PARAMS);
+
+    return sendCmd(pSh2, cmd, p);
+}
+
+// Send a command with 1 parameter
+static int sendCmd1(sh2_t *pSh2, uint8_t cmd, uint8_t p0)
+{
+    uint8_t p[COMMAND_PARAMS];
+
+    memset(p, 0, COMMAND_PARAMS);
+
+    p[0] = p0;
+    return sendCmd(pSh2, cmd, p);
+}
+
+// Send a command with 2 parameters
+static int sendCmd2(sh2_t *pSh2, uint8_t cmd, uint8_t p0, uint8_t p1)
+{
+    uint8_t p[COMMAND_PARAMS];
+
+    memset(p, 0, COMMAND_PARAMS);
+    
+    p[0] = p0;
+    p[1] = p1;
+    return sendCmd(pSh2, cmd, p);
+}
+
+static bool wrongResponse(sh2_t *pSh2, CommandResp_t *resp)
+{
+    if (resp->reportId != SENSORHUB_COMMAND_RESP) return true;
+    if (resp->command != pSh2->lastCmdId) return true;
+    if (resp->commandSeq != pSh2->cmdSeq) return true;
+
+    return false;
+}
+
+// ------------------------------------------------------------------------
+// Get Errors
+
+static int getErrorsStart(sh2_t *pSh2)
+{
+    // Initialize state
+    pSh2->opData.getErrors.errsRead = 0;
+
+    return sendCmd1(pSh2, SH2_CMD_ERRORS, pSh2->opData.getErrors.severity);
+}
+
+static void getErrorsRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    CommandResp_t *resp = (CommandResp_t *)payload;
+    
+    // skip this if it isn't the right response
+    if (wrongResponse(pSh2, resp)) return;
+
+    if (resp->r[2] == 255) {
+        // No error to report, operation is complete
+        *(pSh2->opData.getErrors.pNumErrors) = pSh2->opData.getErrors.errsRead;
+        opCompleted(pSh2, SH2_OK);
+    } else {
+        // Copy data for invoker.
+        unsigned int index = pSh2->opData.getErrors.errsRead;
+        if (index < *(pSh2->opData.getErrors.pNumErrors)) {
+            // We have room for this one.
+            pSh2->opData.getErrors.pErrors[index].severity = resp->r[0];
+            pSh2->opData.getErrors.pErrors[index].sequence = resp->r[1];
+            pSh2->opData.getErrors.pErrors[index].source = resp->r[2];
+            pSh2->opData.getErrors.pErrors[index].error = resp->r[3];
+            pSh2->opData.getErrors.pErrors[index].module = resp->r[4];
+            pSh2->opData.getErrors.pErrors[index].code = resp->r[5];
+
+            pSh2->opData.getErrors.errsRead++;
+        }
+    }
+
+    return;
+}
+
+const sh2_Op_t getErrorsOp = {
+    .start = getErrorsStart,
+    .rx = getErrorsRx,
+};
+
+// ------------------------------------------------------------------------
+// Get Counts
+
+static int getCountsStart(sh2_t *pSh2)
+{
+    return sendCmd2(pSh2, SH2_CMD_COUNTS, SH2_COUNTS_GET_COUNTS, pSh2->opData.getCounts.sensorId);
+}
+
+static void getCountsRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    CommandResp_t *resp = (CommandResp_t *)payload;
+
+    if (wrongResponse(pSh2, resp)) return;
+    
+    // Store results
+    if (resp->respSeq == 0) {
+        pSh2->opData.getCounts.pCounts->offered = readu32(&resp->r[3]);
+        pSh2->opData.getCounts.pCounts->accepted = readu32(&resp->r[7]);
+    }
+    else {
+        pSh2->opData.getCounts.pCounts->on = readu32(&resp->r[3]);
+        pSh2->opData.getCounts.pCounts->attempted = readu32(&resp->r[7]);
+    }
+    
+    // Complete this operation if we've received last response
+    if (resp->respSeq == 1) {
+        opCompleted(pSh2, SH2_OK);
+    }
+
+    return;
+}
+
+const sh2_Op_t getCountsOp = {
+    .start = getCountsStart,
+    .rx = getCountsRx,
+};
+
+// ------------------------------------------------------------------------
+// Generic Send Command
+
+static int sendCmdStart(sh2_t *pSh2)
+{
+    int status = sendCmd(pSh2, pSh2->opData.sendCmd.req.command,
+                     pSh2->opData.sendCmd.req.p);
+
+    opCompleted(pSh2, status);
+
+    return status;
+}
+
+const sh2_Op_t sendCmdOp = {
+    .start = sendCmdStart,
+};
+
+// ------------------------------------------------------------------------
+// Reinit
+
+static int reinitStart(sh2_t *pSh2)
+{
+    int status = sendCmd1(pSh2, SH2_CMD_INITIALIZE, SH2_INIT_SYSTEM);
+
+    return status;
+}
+
+static void reinitRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    CommandResp_t *resp = (CommandResp_t *)payload;
+
+    // Ignore message if it doesn't pertain to this operation
+    if (wrongResponse(pSh2, resp)) return;
+
+    // Get return status
+    if (resp->r[0] != 0) {
+        pSh2->opStatus = SH2_ERR_HUB;
+        opCompleted(pSh2, pSh2->opStatus);
+    }
+    else {
+        pSh2->opStatus = SH2_OK;
+        opCompleted(pSh2, pSh2->opStatus);
+    }
+}
+
+const sh2_Op_t reinitOp = {
+    .start = reinitStart,
+    .rx = reinitRx,
+};
+
+// ------------------------------------------------------------------------
+// Save DCD Now
+
+static int saveDcdNowStart(sh2_t *pSh2)
+{
+    int status = sendCmd0(pSh2, SH2_CMD_DCD);
+
+    return status;
+}
+
+static void saveDcdNowRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    CommandResp_t *resp = (CommandResp_t *)payload;
+
+    // Ignore message if it doesn't pertain to this operation
+    if (wrongResponse(pSh2, resp)) return;
+
+    // Get return status
+    int status = SH2_OK;
+    if (resp->r[0] != 0) {
+        status = SH2_ERR_HUB;
+    }
+
+    opCompleted(pSh2, status);
+}
+
+const sh2_Op_t saveDcdNowOp = {
+    .start = saveDcdNowStart,
+    .rx = saveDcdNowRx,
+};
+
+// ------------------------------------------------------------------------
+// Get Osc Type
+
+static int getOscTypeStart(sh2_t *pSh2)
+{
+    return sendCmd0(pSh2, SH2_CMD_GET_OSC_TYPE);
+}
+
+static void getOscTypeRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    CommandResp_t *resp = (CommandResp_t *)payload;
+    sh2_OscType_t *pOscType;
+    
+    // Ignore message if it doesn't pertain to this operation
+    if (wrongResponse(pSh2, resp)) return;
+
+    // Read out data
+    pOscType = pSh2->opData.getOscType.pOscType;
+    *pOscType = (sh2_OscType_t)resp->r[0];
+
+    // Complete this operation
+    opCompleted(pSh2, SH2_OK);
+}
+
+const sh2_Op_t getOscTypeOp = {
+    .start = getOscTypeStart,
+    .rx = getOscTypeRx,
+};
+
+// ------------------------------------------------------------------------
+// Set Cal Config
+
+static int setCalConfigStart(sh2_t *pSh2)
+{
+    uint8_t p[COMMAND_PARAMS];
+
+    // Clear p.  (Importantly, set subcommand in p[3] to 0, CONFIGURE)
+    memset(p, 0, COMMAND_PARAMS);
+    
+    // Which cal processes to enable/disable
+    p[0] = (pSh2->opData.calConfig.sensors & SH2_CAL_ACCEL) ? 1 : 0; // accel cal
+    p[1] = (pSh2->opData.calConfig.sensors & SH2_CAL_GYRO)  ? 1 : 0; // gyro cal
+    p[2] = (pSh2->opData.calConfig.sensors & SH2_CAL_MAG)   ? 1 : 0; // mag cal
+    p[4] = (pSh2->opData.calConfig.sensors & SH2_CAL_PLANAR) ? 1 : 0; // planar cal
+    p[5] = (pSh2->opData.calConfig.sensors & SH2_CAL_ON_TABLE) ? 1 : 0; // on-table cal
+
+    p[6] = (pSh2->opData.calConfig.sensors & SH2_CAL_ZERO_GYRO_CONTROL_MASK) >> 5;
+    
+    return sendCmd(pSh2, SH2_CMD_ME_CAL, p);
+}
+
+static void setCalConfigRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    CommandResp_t *resp = (CommandResp_t *)payload;
+    
+    // Ignore message if it doesn't pertain to this operation
+    if (wrongResponse(pSh2, resp)) return;
+
+    // Read out data
+    int status = SH2_OK;
+    if (resp->r[0] != 0) {
+        status = SH2_ERR_HUB;
+    }
+
+    // Complete this operation
+    opCompleted(pSh2, status);
+}
+
+const sh2_Op_t setCalConfigOp = {
+    .start = setCalConfigStart,
+    .rx = setCalConfigRx,
+};
+
+// ------------------------------------------------------------------------
+// Get Cal Config
+
+static int getCalConfigStart(sh2_t *pSh2)
+{
+    uint8_t p[COMMAND_PARAMS];
+
+    // Clear p.  (Importantly, set subcommand in p[3] to 0, CONFIGURE)
+    memset(p, 0, COMMAND_PARAMS);
+    
+    // Subcommand: Get ME Calibration
+    p[3] = 0x01;
+    
+    return sendCmd(pSh2, SH2_CMD_ME_CAL, p);
+}
+
+static void getCalConfigRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    CommandResp_t *resp = (CommandResp_t *)payload;
+    
+    // Ignore message if it doesn't pertain to this operation
+    if (wrongResponse(pSh2, resp)) return;
+
+    // Read out data
+    int status = SH2_OK;
+    if (resp->r[0] != 0) {
+        status = SH2_ERR_HUB;
+    }
+    else {
+        // Unload results into pSensors
+        uint8_t sensors = 0;
+        if (resp->r[1]) sensors |= SH2_CAL_ACCEL;
+        if (resp->r[2]) sensors |= SH2_CAL_GYRO;
+        if (resp->r[3]) sensors |= SH2_CAL_MAG;
+        if (resp->r[4]) sensors |= SH2_CAL_PLANAR;
+        *(pSh2->opData.getCalConfig.pSensors) = sensors;
+    }
+    
+    // Complete this operation
+    opCompleted(pSh2, status);
+}
+
+
+const sh2_Op_t getCalConfigOp = {
+    .start = getCalConfigStart,
+    .rx = getCalConfigRx,
+};
+
+// ------------------------------------------------------------------------
+// Force Flush
+
+static int forceFlushStart(sh2_t *pSh2)
+{
+    ForceFlushReq_t req;
+
+    memset(&req, 0, sizeof(req));
+    req.reportId = SENSORHUB_FORCE_SENSOR_FLUSH;
+    req.sensorId = pSh2->opData.forceFlush.sensorId;
+    
+    return sendCtrl(pSh2, (uint8_t *)&req, sizeof(req));
+}
+
+static void forceFlushRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    ForceFlushResp_t *resp = (ForceFlushResp_t *)payload;
+    
+    // Ignore message if it doesn't pertain to this operation
+    if (resp->reportId != SENSORHUB_FLUSH_COMPLETED) return;
+    if (resp->sensorId != pSh2->opData.forceFlush.sensorId) return;
+
+    // Complete this operation
+    opCompleted(pSh2, SH2_OK);
+}
+
+const sh2_Op_t forceFlushOp = {
+    .start = forceFlushStart,
+    .rx = forceFlushRx,
+};
+
+// ------------------------------------------------------------------------
+// Clear DCD And Reset
+
+static int clearDcdAndResetStart(sh2_t *pSh2)
+{
+    pSh2->resetComplete = false;
+    int status = sendCmd0(pSh2, SH2_CMD_CLEAR_DCD_AND_RESET);
+
+    return status;
+}
+
+static void clearDcdAndResetOnReset(sh2_t *pSh2)
+{
+    // When reset is detected, this op is complete.
+    opCompleted(pSh2, SH2_OK);
+}
+
+const sh2_Op_t clearDcdAndResetOp = {
+    .start = clearDcdAndResetStart,
+    .onReset = clearDcdAndResetOnReset,
+};
+
+// ------------------------------------------------------------------------
+// Start Cal
+
+static int startCalStart(sh2_t *pSh2)
+{
+    uint8_t p[COMMAND_PARAMS];
+
+    // Clear p.  (Importantly, set subcommand in p[3] to 0, CONFIGURE)
+    memset(p, 0, COMMAND_PARAMS);
+    
+    // Subcommand: Get ME Calibration
+    p[0] = SH2_CAL_START;
+    p[1] = pSh2->opData.startCal.interval_us & 0xFF;          // LSB
+    p[2] = (pSh2->opData.startCal.interval_us >> 8) & 0xFF;
+    p[3] = (pSh2->opData.startCal.interval_us >> 16) & 0xFF;
+    p[4] = (pSh2->opData.startCal.interval_us >> 24) & 0xFF;  // MSB
+    
+    return sendCmd(pSh2, SH2_CMD_CAL, p);
+}
+
+static void startCalRx(sh2_t *pSh2, const uint8_t *payload, uint16_t len)
+{
+    (void)len; // unused
+    
+    CommandResp_t *resp = (CommandResp_t *)payload;
+    
+    // Ignore message if it doesn't pertain to this operation
+    if (wrongResponse(pSh2, resp)) return;
+
+    // Complete this operation
     opCompleted(pSh2, SH2_OK);
 }
 

@@ -47,9 +47,25 @@ messages. A valid servo datagram is queued and applied by the main application
 loop; the lwIP receive callback does not update PWM directly.
 
 The text datagram `STOP` immediately sends zero speed and zero steering. The
-MiniPC may send `LEO` or `LEO_CAU_THANG` to begin the two-stepper climb with
-HC-SR04 auto-descent enabled at the top, or `NANG_THAN` to climb without
-enabling HC-SR04. `GAP_EARTH`, `GAP_SKY`, `GAP_MUSTIKA`, `THA_EARTH`,
+`LEO` raises both rack steppers to their upper end switches and arms HC-SR04
+descent after the one-second top settle. `LEO_CAU_THANG` runs the climb
+sequence: raise both to their upper switches, advance at the command level
+calibrated for 60 mm/s for 2 seconds, reverse the front stepper to its lower
+switch, wait 2 seconds, then reverse the rear stepper to its lower switch.
+HC-SR04 is re-enabled only after the complete `LEO_CAU_THANG` sequence.
+`NANG_THAN` raises both steppers with HC-SR04 disabled; `HA_THAN` lowers both
+to their bottom switches with HC-SR04 disabled. `NANG_TRUOC`, `NANG_SAU`,
+`HA_TRUOC`, and `HA_SAU` move a single rack motor to its requested limit.
+`XUONG` starts the same automatic sequence as the HC-SR04 trigger and requires
+each stepper to be at one of its end switches. On three fresh HC-SR04 samples
+above 35 cm, STM32 raises front motor 1 to its upper switch, advances the robot
+at the command level calibrated for 60 mm/s for 2 seconds, raises rear motor 2
+to its upper switch, then reverses both steppers together until both lower
+switches activate. The robot stops after the two-second advance; the local UART
+refresh keeps the MiniPC watchdog from interrupting that interval. Status is
+`ACT_BUSY:XUONG`, `ACT_STEP:XUONG_FRONT_TOP`,
+`ACT_STEP:XUONG_REAR_TOP`, then `ACT_DONE:XUONG`; endpoint or UART failure
+reports `ACT_FAULT:*`. `GAP_EARTH`, `GAP_SKY`, `GAP_MUSTIKA`, `THA_EARTH`,
 `THA_SKY`, and `THA_MUSTIKA` start the corresponding two-cylinder sequences.
 With commissioned wiring, pickup closes the grip cylinder then raises the
 lift cylinder; placement lowers the lift cylinder then opens the grip. They
@@ -58,27 +74,42 @@ are rejected by default with `ACT_REJECTED:NOT_COMMISSIONED` until
 Accepted actions report `ACT_BUSY:<command>` first and report
 `ACT_DONE:<command>` only after both required end switches are reached. Stroke
 timeout and contradictory switches turn valve outputs off and latch an
-actuator fault until reset. Legacy `GAP` and `THA` text commands were removed, while manual `XUONG`,
-`AUTO_DOWN_ARM`, and `AUTO_DOWN_DISARM` remain unsupported. The firmware starts
-the descent itself after the HC-SR04 condition is met (`LEO` / `LEO_CAU_THANG`).
+actuator fault until reset. Legacy `GAP` and `THA` text commands were removed.
+Successful `THA_EARTH` completions are counted in STM32 RAM from boot. Earth
+drops 1 and 3 use the normal actuator sequence. Before Earth drops 2 and 4,
+STM32 raises both body steppers until both upper limit switches are active
+(or reuses an already-confirmed top position after `NANG_THAN`),
+performs the normal Earth placement sequence, then reverses both steppers until
+both lower limit switches are active. For these stacked drops, the final
+`ACT_DONE:THA_EARTH` is sent only after the lower switches confirm the body is
+down. `ACT_STEP:EARTH_BODY_TOP`, `ACT_STEP:EARTH_RELEASED_BODY_LOWERING`, and
+`ACT_STEP:EARTH_BODY_LOWERING` mark the intermediate steps. STOP
+cancels the composite sequence; a stepper or actuator fault prevents a success
+status. The counter resets on STM32 reboot, so this automatic numbering assumes
+the agreed mission order starts from an empty Earth-drop count.
+`AUTO_DOWN_ARM` and `AUTO_DOWN_DISARM` remain unsupported; descent is armed by
+`LEO` or after the complete `LEO_CAU_THANG` sequence and is executed locally
+by the STM32.
 
-`LEO` is accepted only when both bottom limit switches are active and both top
-switches are inactive. The firmware drives the stepper outputs on PE4–PE9 and
-stops each motor at its own top switch. It waits one second after both switches
-confirm the top position, then enables HC-SR04. Three valid measurements above
-35 cm start descent; both bottom switches stop the motors. HC-SR04 is disabled
-during either stepper movement. While climbing or descending, nonzero velocity
-commands are rejected. The step pulse timer is TIM6; TIM2/TIM3/TIM4/TIM8 stay
-assigned to encoders.
+`LEO`, `LEO_CAU_THANG`, and `NANG_THAN` require both bottom switches active and
+both top switches inactive. `LEO` and `NANG_THAN` stop after the synchronized
+raise; `LEO_CAU_THANG` continues through the timed drive and front/rear lower
+sequence before reporting done. HC-SR04 is disabled throughout that climb and
+re-enabled after it completes; it is also disabled throughout `NANG_THAN` and
+`HA_THAN`. During a stepper stroke or local stair sequence, nonzero MiniPC
+velocity packets are rejected; only the local stair sequencer can command its
+timed advances.
+The step pulse timer is TIM6; TIM2/TIM3/TIM4/TIM8 stay assigned to encoders.
 
-The lift limit inputs are configured as pull-ups and assume normally-closed
-switches wired to GND, which read high when pressed/open at the limit. Stepper
-limit changes are debounced for 20 ms before they stop a motor. Stepper
-direction and TB6600 enable polarity must match the actual motor wiring and
-driver configuration.
+Cylinder and lift limit inputs are configured as pull-ups and assume
+normally-closed switches wired to GND, which read high when opened at the
+endpoint. Stepper limit changes are debounced for 20 ms before they stop a
+motor. Stepper direction, TB6600 enable polarity, and the 60 mm/s timed-drive
+calibration must match the actual motor wiring and measured speed.
 
-If no nonzero velocity datagram arrives for 300 ms, the firmware sends zero
-commands to both hoverboards.
+Outside the local HC-SR04 descent sequence, if no nonzero velocity datagram
+arrives for 300 ms, the firmware sends zero commands to both hoverboards. A
+`STOP` also disarms a pending HC-SR04 descent trigger.
 
 ## Sky orientation servo over Protocol v1
 
@@ -110,7 +141,16 @@ requires measured encoder counts per revolution and wheel circumference.
 Port `5002` sends short UTF-8 status messages, including `MOTION_APPLIED:n`,
 `SERVO_APPLIED:<angle>`, `SERVO_REJECTED:BAD_PACKET`,
 `STOP_APPLIED`, `MOTION_TIMEOUT:STOPPED`, `ACT_BUSY:LEO`, `ACT_DONE:LEO`,
-`STAIR_AUTO_DOWN`, `ACT_BUSY:XUONG`, `ACT_DONE:XUONG`,
+`ACT_BUSY:NANG_THAN`, `ACT_DONE:NANG_THAN`, `ACT_BUSY:HA_THAN`,
+`ACT_DONE:HA_THAN`, `ACT_STEP:EARTH_BODY_TOP`,
+`ACT_STEP:EARTH_RELEASED_BODY_LOWERING`, `ACT_BUSY:NANG_TRUOC`,
+`ACT_DONE:NANG_TRUOC`,
+`ACT_BUSY:NANG_SAU`, `ACT_DONE:NANG_SAU`, `ACT_BUSY:HA_TRUOC`,
+`ACT_DONE:HA_TRUOC`, `ACT_BUSY:HA_SAU`, `ACT_DONE:HA_SAU`,
+`ACT_STEP:LEO_BODY_TOP`, `ACT_STEP:LEO_FRONT_BOTTOM`,
+`ACT_STEP:LEO_REAR_BOTTOM`, `ACT_DONE:LEO_CAU_THANG`,
+`ACT_BUSY:XUONG`, `ACT_STEP:XUONG_FRONT_TOP`,
+`ACT_STEP:XUONG_REAR_TOP`, `ACT_DONE:XUONG`,
 `ACT_BUSY:GAP_EARTH`, `ACT_DONE:GAP_EARTH`, matching Sky/Mustika and THA
 statuses, `ACT_REJECTED:*`, `ACT_ABORTED`, and `ACT_FAULT:*`. The current
 firmware uses the 3-second compile-time stroke timeout; v1 ACTUATOR payload

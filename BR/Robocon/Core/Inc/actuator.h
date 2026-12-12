@@ -40,7 +40,8 @@ Actuator_StartResult Actuator_ThaSky(void);
 Actuator_StartResult Actuator_ThaMustika(void);
 
 /* Logical valve IDs: 1 Earth grip, 2 Earth lift, 3 Sky grip, 4 Sky lift,
- * 5 Mustika grip, 6 Mustika lift. action: 1 extend, 2 retract. */
+ * 5 Mustika grip, 6 Mustika lift. action: 1 retract with coil A,
+ * 2 release/extend with coil B. */
 Actuator_StartResult Actuator_MoveValve(uint8_t valve_id,
                                         uint8_t action,
                                         uint16_t timeout_ms);

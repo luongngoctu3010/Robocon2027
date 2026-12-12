@@ -41,11 +41,8 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
-ADC_HandleTypeDef hadc1;
-
 I2C_HandleTypeDef hi2c1;
 
-TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim5;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
@@ -54,7 +51,6 @@ TIM_HandleTypeDef htim8;
 TIM_HandleTypeDef htim12;
 
 UART_HandleTypeDef huart1;
-UART_HandleTypeDef huart2;
 UART_HandleTypeDef huart3;
 
 /* USER CODE BEGIN PV */
@@ -65,24 +61,31 @@ UART_HandleTypeDef huart3;
 void SystemClock_Config(void);
 static void MPU_Config(void);
 static void MX_GPIO_Init(void);
-static void MX_ADC1_Init(void);
 static void MX_I2C1_Init(void);
-static void MX_TIM1_Init(void);
 static void MX_TIM5_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_TIM4_Init(void);
 static void MX_TIM8_Init(void);
 static void MX_TIM12_Init(void);
-static void MX_USART2_UART_Init(void);
 static void MX_USART1_UART_Init(void);
 static void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN PFP */
+static void MiniPC_CommandService(void);
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+/* Receive MiniPC UDP packets through lwIP, then let RobotApp dispatch its
+ * queued command and advance motion/stepper/pneumatic/sensor state machines.
+ * UDP callbacks only enqueue data; actuator work stays in the main context. */
+static void MiniPC_CommandService(void)
+{
+  MX_LWIP_Process();
+  RobotApp_Task();
+}
 
 /* USER CODE END 0 */
 
@@ -118,16 +121,13 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_ADC1_Init();
   MX_I2C1_Init();
-  MX_TIM1_Init();
   MX_TIM5_Init();
   MX_TIM2_Init();
   MX_TIM3_Init();
   MX_TIM4_Init();
   MX_TIM8_Init();
   MX_TIM12_Init();
-  MX_USART2_UART_Init();
   MX_LWIP_Init();
   MX_USART1_UART_Init();
   MX_USART3_UART_Init();
@@ -137,17 +137,14 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  /* Nav2 SmacPlanner2D A* runs on the MiniPC. This MCU loop services lwIP,
-   * validates UDP motion commands in RobotApp, forwards bounded velocity to
-   * the hoverboard over UART, and enforces the firmware motion watchdog.
-   * Keep path planning off the real-time actuator controller. */
+  /* Mission execution and Nav2 A* run on the MiniPC. This loop only services
+   * the MiniPC command channel and the firmware command/state-machine layer. */
   while (1)
   {
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    MX_LWIP_Process();
-    RobotApp_Task();
+    MiniPC_CommandService();
   }
   /* USER CODE END 3 */
 }
@@ -207,58 +204,6 @@ void SystemClock_Config(void)
 }
 
 /**
-  * @brief ADC1 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_ADC1_Init(void)
-{
-
-  /* USER CODE BEGIN ADC1_Init 0 */
-
-  /* USER CODE END ADC1_Init 0 */
-
-  ADC_ChannelConfTypeDef sConfig = {0};
-
-  /* USER CODE BEGIN ADC1_Init 1 */
-
-  /* USER CODE END ADC1_Init 1 */
-
-  /** Configure the global features of the ADC (Clock, Resolution, Data Alignment and number of conversion)
-  */
-  hadc1.Instance = ADC1;
-  hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
-  hadc1.Init.Resolution = ADC_RESOLUTION_12B;
-  hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
-  hadc1.Init.ContinuousConvMode = DISABLE;
-  hadc1.Init.DiscontinuousConvMode = DISABLE;
-  hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
-  hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
-  hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
-  hadc1.Init.NbrOfConversion = 1;
-  hadc1.Init.DMAContinuousRequests = DISABLE;
-  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
-  if (HAL_ADC_Init(&hadc1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Configure for the selected ADC regular channel its corresponding rank in the sequencer and its sample time.
-  */
-  sConfig.Channel = ADC_CHANNEL_3;
-  sConfig.Rank = ADC_REGULAR_RANK_1;
-  sConfig.SamplingTime = ADC_SAMPLETIME_3CYCLES;
-  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN ADC1_Init 2 */
-
-  /* USER CODE END ADC1_Init 2 */
-
-}
-
-/**
   * @brief I2C1 Initialization Function
   * @param None
   * @retval None
@@ -303,76 +248,6 @@ static void MX_I2C1_Init(void)
   /* USER CODE BEGIN I2C1_Init 2 */
 
   /* USER CODE END I2C1_Init 2 */
-
-}
-
-/**
-  * @brief TIM1 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_TIM1_Init(void)
-{
-
-  /* USER CODE BEGIN TIM1_Init 0 */
-
-  /* USER CODE END TIM1_Init 0 */
-
-  TIM_MasterConfigTypeDef sMasterConfig = {0};
-  TIM_OC_InitTypeDef sConfigOC = {0};
-  TIM_BreakDeadTimeConfigTypeDef sBreakDeadTimeConfig = {0};
-
-  /* USER CODE BEGIN TIM1_Init 1 */
-
-  /* USER CODE END TIM1_Init 1 */
-  htim1.Instance = TIM1;
-  htim1.Init.Prescaler = 0;
-  htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim1.Init.Period = 65535;
-  htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-  htim1.Init.RepetitionCounter = 0;
-  htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  if (HAL_TIM_PWM_Init(&htim1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
-  sMasterConfig.MasterOutputTrigger2 = TIM_TRGO2_RESET;
-  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-  if (HAL_TIMEx_MasterConfigSynchronization(&htim1, &sMasterConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sConfigOC.OCMode = TIM_OCMODE_PWM1;
-  sConfigOC.Pulse = 0;
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
-  sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH;
-  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;
-  sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;
-  if (HAL_TIM_PWM_ConfigChannel(&htim1, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sBreakDeadTimeConfig.OffStateRunMode = TIM_OSSR_DISABLE;
-  sBreakDeadTimeConfig.OffStateIDLEMode = TIM_OSSI_DISABLE;
-  sBreakDeadTimeConfig.LockLevel = TIM_LOCKLEVEL_OFF;
-  sBreakDeadTimeConfig.DeadTime = 0;
-  sBreakDeadTimeConfig.BreakState = TIM_BREAK_DISABLE;
-  sBreakDeadTimeConfig.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
-  sBreakDeadTimeConfig.BreakFilter = 0;
-  sBreakDeadTimeConfig.Break2State = TIM_BREAK2_DISABLE;
-  sBreakDeadTimeConfig.Break2Polarity = TIM_BREAK2POLARITY_HIGH;
-  sBreakDeadTimeConfig.Break2Filter = 0;
-  sBreakDeadTimeConfig.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
-  if (HAL_TIMEx_ConfigBreakDeadTime(&htim1, &sBreakDeadTimeConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN TIM1_Init 2 */
-
-  /* USER CODE END TIM1_Init 2 */
-  HAL_TIM_MspPostInit(&htim1);
 
 }
 
@@ -676,41 +551,6 @@ static void MX_USART1_UART_Init(void)
 }
 
 /**
-  * @brief USART2 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_USART2_UART_Init(void)
-{
-
-  /* USER CODE BEGIN USART2_Init 0 */
-
-  /* USER CODE END USART2_Init 0 */
-
-  /* USER CODE BEGIN USART2_Init 1 */
-
-  /* USER CODE END USART2_Init 1 */
-  huart2.Instance = USART2;
-  huart2.Init.BaudRate = 115200;
-  huart2.Init.WordLength = UART_WORDLENGTH_8B;
-  huart2.Init.StopBits = UART_STOPBITS_1;
-  huart2.Init.Parity = UART_PARITY_NONE;
-  huart2.Init.Mode = UART_MODE_TX_RX;
-  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
-  huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
-  if (HAL_UART_Init(&huart2) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN USART2_Init 2 */
-
-  /* USER CODE END USART2_Init 2 */
-
-}
-
-/**
   * @brief USART3 Initialization Function
   * @param None
   * @retval None
@@ -753,163 +593,89 @@ static void MX_USART3_UART_Init(void)
 static void MX_GPIO_Init(void)
 {
   GPIO_InitTypeDef GPIO_InitStruct = {0};
-  /* USER CODE BEGIN MX_GPIO_Init_1 */
 
-  /* USER CODE END MX_GPIO_Init_1 */
-
-  /* GPIO Ports Clock Enable */
-  __HAL_RCC_GPIOE_CLK_ENABLE();
-  __HAL_RCC_GPIOC_CLK_ENABLE();
-  __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
-  __HAL_RCC_GPIOG_CLK_ENABLE();
+  __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOD_CLK_ENABLE();
+  __HAL_RCC_GPIOE_CLK_ENABLE();
+  __HAL_RCC_GPIOF_CLK_ENABLE();
+  __HAL_RCC_GPIOG_CLK_ENABLE();
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOE, Earth_LIFT_Coil_A_Pin|Earth_LIFT_Coil_B_Pin|STEP1_Pin|DIR1_Pin
-                          |ENA1_Pin|STEP2_Pin|DIR2_Pin|ENA2_Pin
-                          |Earth_EXTEND_Coil_A_Pin|Earth_EXTEND_Coil_B_Pin|Sky_GRIP_Coil_A_Pin|Sky_GRIP_Coil_B_Pin
-                          |Sky_LIFT_Coil_A_Pin|Earth_GRIP_Coil_A_Pin|Earth_GRIP_Coil_B_Pin, GPIO_PIN_RESET);
+  /* Put every used GPIO output in its safe inactive state before enabling it. */
+  HAL_GPIO_WritePin(GPIOE,
+                    Earth_GRIP_Coil_A_Pin | Earth_GRIP_Coil_B_Pin |
+                    Earth_LIFT_Coil_A_Pin | Earth_LIFT_Coil_B_Pin |
+                    Sky_GRIP_Coil_A_Pin | Sky_GRIP_Coil_B_Pin |
+                    Sky_LIFT_Coil_A_Pin | STEP1_Pin | DIR1_Pin |
+                    STEP2_Pin | DIR2_Pin,
+                    GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOE, ENA1_Pin | ENA2_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOB,
+                    Sky_LIFT_Coil_B_Pin | Mustika_GRIP_Coil_A_Pin |
+                    Mustika_GRIP_Coil_B_Pin,
+                    GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOD,
+                    Mustika_LIFT_Coil_A_Pin | Mustika_LIFT_Coil_B_Pin |
+                    Buzzer_Pin,
+                    GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, HC_SR04_TRIG_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, Status_LED_1_Pin | Fault_LED_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(HC_SR04_TRIG_GPIO_Port, HC_SR04_TRIG_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, Status_LED_1_Pin|Fault_LED_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, Sky_LIFT_Coil_B_Pin|Sky_EXTEND_Coil_A_Pin|Sky_EXTEND_Coil_B_Pin|Mustika_GRIP_Coil_A_Pin|Mustika_GRIP_Coil_B_Pin
-                          |GPIO_PIN_14, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOD, Mustika_LIFT_Coil_A_Pin|Mustika_LIFT_Coil_B_Pin|Sky_Flip_IN1_Pin|Sky_Flip_IN2_Pin
-                          |Lift_Brake_Release_1_Pin|Lift_Brake_Release_2_Pin|Buzzer_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOG, Safety_Enable_Pin|Mustika_EXTEND_Coil_A_Pin|Mustika_EXTEND_Coil_B_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pins : Earth_LIFT_Coil_A_Pin Earth_LIFT_Coil_B_Pin Earth_EXTEND_Coil_A_Pin Earth_EXTEND_Coil_B_Pin
-                           Sky_GRIP_Coil_A_Pin Sky_GRIP_Coil_B_Pin Sky_LIFT_Coil_A_Pin Earth_GRIP_Coil_A_Pin
-                           Earth_GRIP_Coil_B_Pin */
-  GPIO_InitStruct.Pin = Earth_LIFT_Coil_A_Pin|Earth_LIFT_Coil_B_Pin|Earth_EXTEND_Coil_A_Pin|Earth_EXTEND_Coil_B_Pin
-                          |Sky_GRIP_Coil_A_Pin|Sky_GRIP_Coil_B_Pin|Sky_LIFT_Coil_A_Pin|Earth_GRIP_Coil_A_Pin
-                          |Earth_GRIP_Coil_B_Pin;
+  /* Six 5/2 valves: twelve MOSFET logic outputs. */
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  GPIO_InitStruct.Pin = Earth_GRIP_Coil_A_Pin | Earth_GRIP_Coil_B_Pin |
+                        Earth_LIFT_Coil_A_Pin | Earth_LIFT_Coil_B_Pin |
+                        Sky_GRIP_Coil_A_Pin | Sky_GRIP_Coil_B_Pin |
+                        Sky_LIFT_Coil_A_Pin;
   HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = Sky_LIFT_Coil_B_Pin | Mustika_GRIP_Coil_A_Pin |
+                        Mustika_GRIP_Coil_B_Pin;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = Mustika_LIFT_Coil_A_Pin | Mustika_LIFT_Coil_B_Pin |
+                        Buzzer_Pin;
+  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : STEP1_Pin DIR1_Pin ENA1_Pin STEP2_Pin
-                           DIR2_Pin ENA2_Pin */
-  GPIO_InitStruct.Pin = STEP1_Pin|DIR1_Pin|ENA1_Pin|STEP2_Pin
-                          |DIR2_Pin|ENA2_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  /* Two TB6600 STEP/DIR/ENA groups. */
+  GPIO_InitStruct.Pin = STEP1_Pin | DIR1_Pin | ENA1_Pin |
+                        STEP2_Pin | DIR2_Pin | ENA2_Pin;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : Start_Switch_Pin PC14 E_Stop_Feedback_2_Pin HC_SR04_ECHO_Pin
-                           Lift_1_A_Pin Lift_1_B_Pin Lift_2_A_Pin Lift_2_B_Pin
-                           Sky_Flip_A_Pin */
-  GPIO_InitStruct.Pin = Start_Switch_Pin|GPIO_PIN_14|E_Stop_Feedback_2_Pin|HC_SR04_ECHO_Pin
-                          |Lift_1_A_Pin|Lift_1_B_Pin|Lift_2_A_Pin|Lift_2_B_Pin
-                          |Sky_Flip_A_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : Earth_GRIP_HOME_Pin Earth_GRIP_EXTEND_Pin Earth_LIFT_HOME_Pin Earth_LIFT_EXTEND_Pin
-                           Earth_EXTEND_HOME_Pin Earth_EXTEND_EXTEND_Pin Sky_GRIP_HOME_Pin Sky_GRIP_EXTEND_Pin
-                           Lift_1_TOP_Pin Lift_1_BOTTOM_Pin Lift_2_TOP_Pin Lift_2_BOTTOM_Pin
-                           Sky_Flip_Limit_A_Pin Sky_Flip_Limit_B_Pin */
-  GPIO_InitStruct.Pin = Earth_GRIP_HOME_Pin|Earth_GRIP_EXTEND_Pin|Earth_LIFT_HOME_Pin|Earth_LIFT_EXTEND_Pin
-                          |Earth_EXTEND_HOME_Pin|Earth_EXTEND_EXTEND_Pin|Sky_GRIP_HOME_Pin|Sky_GRIP_EXTEND_Pin
-                          |Lift_1_TOP_Pin|Lift_1_BOTTOM_Pin|Lift_2_TOP_Pin|Lift_2_BOTTOM_Pin
-                          |Sky_Flip_Limit_A_Pin|Sky_Flip_Limit_B_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : HC_SR04_TRIG_Pin */
+  /* HC-SR04 trigger and fault LED. */
   GPIO_InitStruct.Pin = HC_SR04_TRIG_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(HC_SR04_TRIG_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : Safety_Feedback_Pin Earth_Object_Sensor_Pin Sky_Object_Sensor_Pin
-                           Mustika_Object_Sensor_Pin */
-  GPIO_InitStruct.Pin = Safety_Feedback_Pin|Earth_Object_Sensor_Pin|Sky_Object_Sensor_Pin
-                          |Mustika_Object_Sensor_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = Status_LED_1_Pin | Fault_LED_Pin;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-  /* Pressure switch moved to PB0 to free PA0 for the second MG995 PWM. */
-  GPIO_InitStruct.Pin = Pressure_Switch_Pin;
+  /* Cylinder end switches (12) plus the four body-lift end switches. */
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(Pressure_Switch_GPIO_Port, &GPIO_InitStruct);
+  /* NC switches are wired to GND: opening at the endpoint reads high. */
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Pin = Earth_GRIP_HOME_Pin | Earth_GRIP_EXTEND_Pin |
+                        Earth_LIFT_HOME_Pin | Earth_LIFT_EXTEND_Pin |
+                        Sky_GRIP_HOME_Pin | Sky_GRIP_EXTEND_Pin |
+                        Lift_1_TOP_Pin | Lift_1_BOTTOM_Pin |
+                        Lift_2_TOP_Pin | Lift_2_BOTTOM_Pin;
+  HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = Sky_LIFT_HOME_Pin | Sky_LIFT_EXTEND_Pin |
+                        Mustika_GRIP_HOME_Pin | Mustika_GRIP_EXTEND_Pin |
+                        Mustika_LIFT_HOME_Pin | Mustika_LIFT_EXTEND_Pin |
+                        BNO08X_INT_Pin;
+  HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : Status_LED_1_Pin Fault_LED_Pin */
-  GPIO_InitStruct.Pin = Status_LED_1_Pin|Fault_LED_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  /* HC-SR04 echo and retained hard-safety feedback inputs. */
+  GPIO_InitStruct.Pin = HC_SR04_ECHO_Pin | E_Stop_Feedback_1_Pin |
+                        E_Stop_Feedback_2_Pin;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = Safety_Feedback_Pin;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : Sky_LIFT_Coil_B_Pin Sky_EXTEND_Coil_A_Pin Sky_EXTEND_Coil_B_Pin Mustika_GRIP_Coil_A_Pin
-                           Mustika_GRIP_Coil_B_Pin
-                           PB14 */
-  GPIO_InitStruct.Pin = Sky_LIFT_Coil_B_Pin|Sky_EXTEND_Coil_A_Pin|Sky_EXTEND_Coil_B_Pin|Mustika_GRIP_Coil_A_Pin|Mustika_GRIP_Coil_B_Pin
-                          |GPIO_PIN_14;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : Sky_LIFT_HOME_Pin Sky_LIFT_EXTEND_Pin Sky_EXTEND_HOME_Pin Sky_EXTEND_EXTEND_Pin
-                           Mustika_GRIP_HOME_Pin Mustika_GRIP_EXTEND_Pin Mustika_LIFT_HOME_Pin Mustika_LIFT_EXTEND_Pin
-                           Mustika_EXTEND_HOME_Pin Mustika_EXTEND_EXTEND_Pin PG10 */
-  GPIO_InitStruct.Pin = Sky_LIFT_HOME_Pin|Sky_LIFT_EXTEND_Pin|Sky_EXTEND_HOME_Pin|Sky_EXTEND_EXTEND_Pin
-                          |Mustika_GRIP_HOME_Pin|Mustika_GRIP_EXTEND_Pin|Mustika_LIFT_HOME_Pin|Mustika_LIFT_EXTEND_Pin
-                          |Mustika_EXTEND_HOME_Pin|Mustika_EXTEND_EXTEND_Pin|GPIO_PIN_10;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : Mustika_LIFT_Coil_A_Pin Mustika_LIFT_Coil_B_Pin Sky_Flip_IN1_Pin Sky_Flip_IN2_Pin
-                           Lift_Brake_Release_1_Pin Lift_Brake_Release_2_Pin Buzzer_Pin */
-  GPIO_InitStruct.Pin = Mustika_LIFT_Coil_A_Pin|Mustika_LIFT_Coil_B_Pin|Sky_Flip_IN1_Pin|Sky_Flip_IN2_Pin
-                          |Lift_Brake_Release_1_Pin|Lift_Brake_Release_2_Pin|Buzzer_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  GPIO_InitStruct.Pin = Hoverboard_Front_Fault_Pin |
+                        Hoverboard_Rear_Fault_Pin;
   HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : Hoverboard_Front_Fault_Pin Hoverboard_Rear_Fault_Pin Sky_Flip_B_Pin */
-  GPIO_InitStruct.Pin = Hoverboard_Front_Fault_Pin|Hoverboard_Rear_Fault_Pin|Sky_Flip_B_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : Safety_Enable_Pin Mustika_EXTEND_Coil_A_Pin Mustika_EXTEND_Coil_B_Pin */
-  GPIO_InitStruct.Pin = Safety_Enable_Pin|Mustika_EXTEND_Coil_A_Pin|Mustika_EXTEND_Coil_B_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : Object_Sensor_4_Pin */
-  GPIO_InitStruct.Pin = Object_Sensor_4_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(Object_Sensor_4_GPIO_Port, &GPIO_InitStruct);
-
-  /* USER CODE BEGIN MX_GPIO_Init_2 */
-
-  /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */

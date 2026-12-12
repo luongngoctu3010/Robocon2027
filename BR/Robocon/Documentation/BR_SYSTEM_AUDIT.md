@@ -1,6 +1,6 @@
 # BR Robocon 2027 — repository audit
 
-Audit date: 2026-12-10. This report describes the files and tools found during
+Audit date: 2026-12-12. This report describes the files and tools found during
 the initial audit; it does not claim that firmware has been tested on a robot.
 
 ## Repository and host
@@ -37,12 +37,12 @@ new modules or hardware behavior.
 | UDP | Control 5005, servo 5006, encoder telemetry 5001, text status 5002. Motion packet is 8 bytes with additive checksum; no sequence number or CRC. |
 | Hoverboard | USART1 front and USART3 rear transmit the same normalized steer/speed packet. There is no receive/feedback parser in `uart_manager.c`. |
 | Wheel feedback | TIM2, TIM3, TIM4, TIM8 count four quadrature encoders locally. This differs from reading feedback over the Hoverboard UART protocol. |
-| Stepper | Two TB6600 STEP/DIR/ENABLE sets on PE4–PE9, four lift limits, ramping, limit debounce and climb/autodescent state machine exist. Homing is not exposed as a separate command. |
-| Servo | Camera MG995 uses PB15/TIM12_CH2. Sky face MG995 uses PA0/TIM5_CH1; pressure switch moves from PA0 to PB0. Calibrate each servo separately; no feedback is present. |
-| Pneumatic outputs | `actuator.c` now implements two-cylinder pickup/drop sequences for Earth, Sky and Mustika, using 12 of the existing GPIO outputs and 12 corresponding endpoint inputs. It prevents both coils of one valve being active together, requires endpoint completion, times out and latches faults, reports `ACT_DONE:<action>` only after the final endpoint, and turns coils off on STOP. The compile-time default `PNEUMATIC_IO_COMMISSIONED=0` rejects commands until MOSFET harness, coil direction and limit polarity are commissioned. |
-| Cylinder limits | The revised design has six cylinders and 12 endpoint switches: grip home/out and lift home/out for each block type. Existing IO inventory also includes six legacy third-cylinder inputs and outputs, which this sequencer does not use. Physical signal wiring and active polarity still need confirmation. |
-| Sensors | HC-SR04 on PC2/PC3 has a driver and is used by the stair routine. I2C1 PB8/PB9 is initialized, but no BNO08x driver/data path was found. |
-| Safety | A pure fail-closed `Safety_Manager` policy now latches active/unknown logical E-stop, safety-feedback and hoverboard-fault observations until all are safe and a physical reset is confirmed. It is not yet wired into `RobotApp`: pin levels/polarity are unverified, GPIOs are configured `GPIO_NOPULL`, and `Safety_Enable` is initialized low but never driven by a manager. `RobotApp` still has only its 300 ms motion timeout; no independent hardware watchdog feed policy was found. |
+| Stepper | Two TB6600 STEP/DIR/ENABLE sets on PE4–PE9, four lift limits, acceleration ramp, limit debounce, synchronized body raise/lower and individual front/rear end-to-end moves. `LEO_CAU_THANG` raises both, advances 60 mm/s for 2 s, lowers front, waits 2 s, then lowers rear. HC-SR04 (>35 cm, three valid samples) starts the separate descent cycle: raise front, advance 60 mm/s for 2 s, raise rear, reverse both to their lower limits, then stop. `XUONG` requests this cycle manually. Timed travel and motor polarity still need hardware calibration. |
+| Servo | Camera MG995 uses PB15/TIM12_CH2. Sky face MG995 uses PA0/TIM5_CH1; PB0 is not assigned in the active pin map. Calibrate each servo separately; no feedback is present. |
+| Pneumatic outputs | `actuator.c` now implements two-cylinder pickup/drop sequences for Earth, Sky and Mustika, using 12 of the existing GPIO outputs and 12 corresponding endpoint inputs. It prevents both coils of one valve being active together, requires endpoint completion, times out and latches faults, reports `ACT_DONE:<action>` only after the final endpoint, and turns coils off on STOP. Coil A is configured as retract and coil B as release/extend; the compile-time default `PNEUMATIC_IO_COMMISSIONED=0` still rejects commands until the MOSFET harness and end-switch polarity are electrically commissioned. |
+| Cylinder limits | The revised design has six cylinders and 12 endpoint switches: grip home/out and lift home/out for each block type. The old workbook includes extra proposed cylinder signals; they are marked unassigned and removed from the active CubeMX pin list. Physical signal wiring and active polarity still need confirmation. |
+| Sensors | HC-SR04 on PC2/PC3 has a driver and is used by the stair routine. I2C1 PB8/PB9 is initialized, and the BNO08x driver reads yaw over that bus with interrupt input PG10. |
+| Safety | A pure fail-closed `Safety_Manager` policy now latches active/unknown logical E-stop, safety-feedback and hoverboard-fault observations until all are safe and a physical reset is confirmed. It is not yet wired into `RobotApp`: safety signal levels/polarity are unverified, and the old `Safety_Enable` output has been removed from the active pin map; no independent hardware safety-enable output is currently configured. `RobotApp` still has only its 300 ms UDP motion timeout; no independent hardware watchdog feed policy was found. |
 
 ## Existing MiniPC software
 

@@ -18,6 +18,9 @@
 #define AUTO_DOWN_DISTANCE_CM       35U
 #define AUTO_DOWN_CONFIRM_COUNT      3U
 #define TOP_STABLE_DELAY_MS       1000U
+#define AUTO_CLIMB_ADVANCE_MS      2000U
+#define AUTO_DOWN_REAR_ADVANCE_MS  2000U
+#define AUTO_DOWN_SPEED_NORMALIZED  100
 
 /* Limit switches are NC-to-GND, with a pull-up: open at the limit reads high. */
 #define LIMIT_ACTIVE_LEVEL GPIO_PIN_SET
@@ -39,6 +42,24 @@ typedef enum
     LEVEL_FAULT
 } Level_State;
 
+typedef enum
+{
+    AUTO_DESCENT_IDLE = 0,
+    AUTO_DESCENT_RAISE_FRONT,
+    AUTO_DESCENT_ADVANCE_REAR,
+    AUTO_DESCENT_RAISE_REAR,
+    AUTO_DESCENT_LOWER_BOTH
+} AutoDescent_State;
+
+typedef enum
+{
+    AUTO_ASCENT_IDLE = 0,
+    AUTO_ASCENT_ADVANCE,
+    AUTO_ASCENT_LOWER_FRONT,
+    AUTO_ASCENT_WAIT_REAR,
+    AUTO_ASCENT_LOWER_REAR
+} AutoAscent_State;
+
 typedef struct
 {
     IO_Signal step;
@@ -58,6 +79,8 @@ static const Stepper_Channel channels[2] = {
 TIM_HandleTypeDef htim6;
 static volatile Level_State level_state = LEVEL_UNKNOWN;
 static volatile uint8_t motor_done[2];
+static volatile uint8_t active_motor_mask;
+static volatile uint8_t axis_done_pending;
 static volatile uint8_t step_phase[2];
 static volatile uint8_t step_wait[2];
 static volatile uint8_t step_period_ticks;
@@ -69,6 +92,13 @@ static uint32_t top_settle_started;
 static uint8_t distance_confirmations;
 static uint8_t fault_reported;
 static uint8_t descent_reported;
+static const char *full_down_done_status = "ACT_DONE:XUONG";
+static const char *axis_done_status;
+static volatile AutoDescent_State auto_descent_state;
+static uint32_t auto_descent_started;
+static volatile AutoAscent_State auto_ascent_state;
+static uint8_t auto_ascent_pending;
+static uint32_t auto_ascent_started;
 static uint8_t hcsr04_after_climb = 1U;
 static const char *top_done_status = "ACT_DONE:LEO";
 static volatile uint8_t limit_stable[4];
@@ -176,11 +206,14 @@ static void EnterFault(uint8_t code)
         DisableStepperDrivers();
     }
     HCSR04_SetEnabled(0U);
+    auto_descent_state = AUTO_DESCENT_IDLE;
+    auto_ascent_state = AUTO_ASCENT_IDLE;
+    auto_ascent_pending = 0U;
     fault_code = code;
     level_state = LEVEL_FAULT;
 }
 
-static HAL_StatusTypeDef StartMotion(uint8_t climbing)
+static HAL_StatusTypeDef StartMotion(uint8_t climbing, uint8_t motor_mask)
 {
     uint32_t i;
 
@@ -190,8 +223,11 @@ static HAL_StatusTypeDef StartMotion(uint8_t climbing)
         distance_confirmations = 0U;
         for (i = 0U; i < 2U; ++i)
         {
-            (void)IO_Write(channels[i].dir,
-                           (i == 0U) ? STEPPER1_DIR_CLIMB : STEPPER2_DIR_CLIMB);
+            if ((motor_mask & (uint8_t)(1U << i)) != 0U)
+            {
+                (void)IO_Write(channels[i].dir,
+                               (i == 0U) ? STEPPER1_DIR_CLIMB : STEPPER2_DIR_CLIMB);
+            }
         }
         level_state = LEVEL_CLIMBING;
     }
@@ -201,22 +237,28 @@ static HAL_StatusTypeDef StartMotion(uint8_t climbing)
         distance_confirmations = 0U;
         for (i = 0U; i < 2U; ++i)
         {
-            GPIO_PinState down_dir = (i == 0U) ?
-                ((STEPPER1_DIR_CLIMB == GPIO_PIN_SET) ? GPIO_PIN_RESET : GPIO_PIN_SET) :
-                ((STEPPER2_DIR_CLIMB == GPIO_PIN_SET) ? GPIO_PIN_RESET : GPIO_PIN_SET);
-            (void)IO_Write(channels[i].dir, down_dir);
+            if ((motor_mask & (uint8_t)(1U << i)) != 0U)
+            {
+                GPIO_PinState down_dir = (i == 0U) ?
+                    ((STEPPER1_DIR_CLIMB == GPIO_PIN_SET) ? GPIO_PIN_RESET : GPIO_PIN_SET) :
+                    ((STEPPER2_DIR_CLIMB == GPIO_PIN_SET) ? GPIO_PIN_RESET : GPIO_PIN_SET);
+                (void)IO_Write(channels[i].dir, down_dir);
+            }
         }
         level_state = LEVEL_DESCENDING;
     }
 
     for (i = 0U; i < 2U; ++i)
     {
-        motor_done[i] = 0U;
+        motor_done[i] = (uint8_t)((motor_mask & (uint8_t)(1U << i)) == 0U);
         step_phase[i] = 0U;
         step_wait[i] = 0U;
         (void)IO_Write(channels[i].step, GPIO_PIN_RESET);
-        (void)IO_Write(channels[i].enable, DRIVER_ENABLE_LEVEL);
+        (void)IO_Write(channels[i].enable,
+                       motor_done[i] ? DRIVER_DISABLE_LEVEL : DRIVER_ENABLE_LEVEL);
     }
+    active_motor_mask = motor_mask;
+    axis_done_pending = 0U;
 
     operation_ms = 0U;
     submillisecond_ticks = 0U;
@@ -281,6 +323,7 @@ void Stepper_Init(void)
 static Stepper_CommandResult StartClimbWithMode(uint8_t enable_hcsr04,
                                                 const char *done_status)
 {
+    if (level_state == LEVEL_FAULT) return STEPPER_COMMAND_LIMIT_FAULT;
     if ((level_state == LEVEL_CLIMBING) ||
         (level_state == LEVEL_DESCENDING) ||
         (level_state == LEVEL_TOP_SETTLING))
@@ -298,7 +341,7 @@ static Stepper_CommandResult StartClimbWithMode(uint8_t enable_hcsr04,
     }
     hcsr04_after_climb = (enable_hcsr04 != 0U) ? 1U : 0U;
     top_done_status = (done_status != NULL) ? done_status : "ACT_DONE:LEO";
-    if (StartMotion(1U) != HAL_OK)
+    if (StartMotion(1U, 3U) != HAL_OK)
     {
         return STEPPER_COMMAND_TIMER_FAULT;
     }
@@ -317,19 +360,50 @@ Stepper_CommandResult Stepper_NangThan(void)
     return StartClimbWithMode(0U, "ACT_DONE:NANG_THAN");
 }
 
+Stepper_CommandResult Stepper_RaiseEarthStack(void)
+{
+    HCSR04_SetEnabled(0U);
+    return StartClimbWithMode(0U, "ACT_STEP:EARTH_BODY_TOP");
+}
+
 Stepper_CommandResult Stepper_LeoCauThang(void)
 {
-    /* One-shot ascent: do not arm the HC-SR04 auto-descent after reaching top. */
-    return StartClimbWithMode(0U, "ACT_DONE:LEO_CAU_THANG");
+    Stepper_CommandResult result;
+
+    /* Raise both racks, then advance, lower front, wait, and lower rear. */
+    result = StartClimbWithMode(0U, "ACT_DONE:LEO_CAU_THANG");
+    if (result == STEPPER_COMMAND_OK) auto_ascent_pending = 1U;
+    return result;
+}
+
+Stepper_CommandResult Stepper_HaThan(void)
+{
+    if (level_state == LEVEL_FAULT) return STEPPER_COMMAND_LIMIT_FAULT;
+    if (Stepper_IsMotionActive() != 0U) return STEPPER_COMMAND_BUSY;
+    if (!AtBothTopLimits() || LimitsContradictory(0U) || LimitsContradictory(1U))
+        return STEPPER_COMMAND_NOT_AT_BOTTOM;
+    hcsr04_after_climb = 0U;
+    HCSR04_SetEnabled(0U);
+    if (StartMotion(0U, 3U) != HAL_OK) return STEPPER_COMMAND_TIMER_FAULT;
+    full_down_done_status = "ACT_DONE:HA_THAN";
+    descent_reported = 1U;
+    return STEPPER_COMMAND_OK;
 }
 
 void Stepper_Abort(void)
 {
-    if (Stepper_IsMotionActive() == 0U) return;
+    uint8_t was_moving = Stepper_IsMotionActive();
+
+    HCSR04_SetEnabled(0U);
+    hcsr04_after_climb = 0U;
+    auto_descent_state = AUTO_DESCENT_IDLE;
+    auto_ascent_state = AUTO_ASCENT_IDLE;
+    auto_ascent_pending = 0U;
+    descent_reported = 0U;
+    if (was_moving == 0U) return;
 
     StopStepTimer();
     SetStepPulsesLow();
-    HCSR04_SetEnabled(0U);
     /* Keep both drivers enabled to hold the mechanism at its current position. */
     fault_code = 6U;
     fault_reported = 0U;
@@ -340,7 +414,34 @@ uint8_t Stepper_IsMotionActive(void)
 {
     return (uint8_t)((level_state == LEVEL_CLIMBING) ||
                      (level_state == LEVEL_DESCENDING) ||
-                     (level_state == LEVEL_TOP_SETTLING));
+                     (level_state == LEVEL_TOP_SETTLING) ||
+                     (auto_descent_state != AUTO_DESCENT_IDLE) ||
+                     (auto_ascent_state != AUTO_ASCENT_IDLE) ||
+                     (auto_ascent_pending != 0U));
+}
+
+uint8_t Stepper_GetAutoDriveSpeed(int16_t *speed_normalized)
+{
+    if (speed_normalized == NULL) return 0U;
+    if ((auto_descent_state != AUTO_DESCENT_ADVANCE_REAR) &&
+        (auto_ascent_state != AUTO_ASCENT_ADVANCE)) return 0U;
+    *speed_normalized = AUTO_DOWN_SPEED_NORMALIZED;
+    return 1U;
+}
+
+uint8_t Stepper_IsAtTop(void)
+{
+    return (uint8_t)((level_state == LEVEL_AT_TOP) && AtBothTopLimits());
+}
+
+uint8_t Stepper_IsAtBottom(void)
+{
+    return (uint8_t)((level_state == LEVEL_AT_BOTTOM) && AtBothBottomLimits());
+}
+
+uint8_t Stepper_IsFaulted(void)
+{
+    return (uint8_t)(level_state == LEVEL_FAULT);
 }
 
 static void Stepper_TickISR(void)
@@ -413,15 +514,21 @@ static void Stepper_TickISR(void)
     {
         StopStepTimer();
         SetStepPulsesLow();
-        if (level_state == LEVEL_CLIMBING)
+        if (active_motor_mask == 3U && (level_state == LEVEL_CLIMBING))
         {
             level_state = LEVEL_TOP_SETTLING;
             top_settle_started = HAL_GetTick();
         }
-        else
+        else if (active_motor_mask == 3U)
         {
             level_state = LEVEL_AT_BOTTOM;
             HCSR04_SetEnabled(0U);
+        }
+        else
+        {
+            level_state = LEVEL_UNKNOWN;
+            HCSR04_SetEnabled(0U);
+            axis_done_pending = 1U;
         }
     }
 }
@@ -442,14 +549,116 @@ void Stepper_Task(void)
 
     HCSR04_Task();
 
+    if (axis_done_pending != 0U)
+    {
+        axis_done_pending = 0U;
+        active_motor_mask = 0U;
+        if (AtBothBottomLimits()) level_state = LEVEL_AT_BOTTOM;
+        else if (AtBothTopLimits()) level_state = LEVEL_AT_TOP;
+        if (auto_ascent_state == AUTO_ASCENT_LOWER_FRONT)
+        {
+            auto_ascent_state = AUTO_ASCENT_WAIT_REAR;
+            auto_ascent_started = now;
+            UDP_Manager_SendStatus("ACT_STEP:LEO_FRONT_BOTTOM");
+        }
+        else if (auto_ascent_state == AUTO_ASCENT_LOWER_REAR)
+        {
+            auto_ascent_state = AUTO_ASCENT_IDLE;
+            level_state = AtBothBottomLimits() ? LEVEL_AT_BOTTOM : LEVEL_UNKNOWN;
+            hcsr04_after_climb = 1U;
+            HCSR04_SetEnabled(1U);
+            UDP_Manager_SendStatus("ACT_STEP:LEO_REAR_BOTTOM");
+            UDP_Manager_SendStatus("ACT_DONE:LEO_CAU_THANG");
+        }
+        else if (auto_descent_state == AUTO_DESCENT_RAISE_FRONT)
+        {
+            auto_descent_state = AUTO_DESCENT_ADVANCE_REAR;
+            auto_descent_started = now;
+            UDP_Manager_SendStatus("ACT_STEP:XUONG_FRONT_TOP");
+        }
+        else if (auto_descent_state == AUTO_DESCENT_RAISE_REAR)
+        {
+            UDP_Manager_SendStatus("ACT_STEP:XUONG_REAR_TOP");
+            if (!AtBothTopLimits())
+            {
+                EnterFault(2U);
+            }
+            else
+            {
+                auto_descent_state = AUTO_DESCENT_LOWER_BOTH;
+                if (StartMotion(0U, 3U) != HAL_OK) EnterFault(4U);
+            }
+        }
+        else
+        {
+            UDP_Manager_SendStatus(axis_done_status != NULL ? axis_done_status :
+                                   "ACT_DONE:STEPPER_AXIS");
+        }
+    }
+
     if ((level_state == LEVEL_TOP_SETTLING) &&
         ((uint32_t)(now - top_settle_started) >= TOP_STABLE_DELAY_MS))
     {
         level_state = LEVEL_AT_TOP;
         distance_confirmations = 0U;
         descent_reported = 0U;
-        HCSR04_SetEnabled(hcsr04_after_climb);
-        UDP_Manager_SendStatus(top_done_status);
+        if (auto_ascent_pending != 0U)
+        {
+            auto_ascent_pending = 0U;
+            auto_ascent_state = AUTO_ASCENT_ADVANCE;
+            auto_ascent_started = now;
+            HCSR04_SetEnabled(0U);
+            UDP_Manager_SendStatus("ACT_STEP:LEO_BODY_TOP");
+        }
+        else
+        {
+            HCSR04_SetEnabled(hcsr04_after_climb);
+            UDP_Manager_SendStatus(top_done_status);
+        }
+    }
+
+    if ((level_state == LEVEL_AT_BOTTOM) && (descent_reported != 0U) &&
+        (auto_descent_state == AUTO_DESCENT_IDLE))
+    {
+        descent_reported = 0U;
+        UDP_Manager_SendStatus(full_down_done_status);
+        full_down_done_status = "ACT_DONE:XUONG";
+    }
+
+    if ((auto_descent_state == AUTO_DESCENT_LOWER_BOTH) &&
+        (level_state == LEVEL_AT_BOTTOM))
+    {
+        auto_descent_state = AUTO_DESCENT_IDLE;
+        descent_reported = 0U;
+        UDP_Manager_SendStatus("ACT_DONE:XUONG");
+    }
+
+    if ((auto_ascent_state == AUTO_ASCENT_ADVANCE) &&
+        ((uint32_t)(now - auto_ascent_started) >= AUTO_CLIMB_ADVANCE_MS))
+    {
+        if (!AtBothTopLimits())
+        {
+            EnterFault(2U);
+        }
+        else
+        {
+            auto_ascent_state = AUTO_ASCENT_LOWER_FRONT;
+            if (StartMotion(0U, 1U) != HAL_OK) EnterFault(4U);
+        }
+    }
+    else if ((auto_ascent_state == AUTO_ASCENT_WAIT_REAR) &&
+             ((uint32_t)(now - auto_ascent_started) >= AUTO_DOWN_REAR_ADVANCE_MS))
+    {
+        if ((LimitActive(IO_LIFT2_TOP) == 0U) ||
+            (LimitActive(IO_LIFT2_BOTTOM) != 0U) || LimitsContradictory(1U))
+        {
+            EnterFault(2U);
+        }
+        else
+        {
+            auto_ascent_state = AUTO_ASCENT_LOWER_REAR;
+            if (StartMotion(0U, 2U) != HAL_OK) EnterFault(4U);
+        }
     }
 
     if ((level_state == LEVEL_AT_TOP) &&
@@ -471,7 +680,11 @@ void Stepper_Task(void)
         if ((distance_confirmations >= AUTO_DOWN_CONFIRM_COUNT) &&
             (descent_reported == 0U))
         {
-            if (!AtBothTopLimits())
+            if (LimitsContradictory(0U) || LimitsContradictory(1U) ||
+                ((LimitActive(IO_LIFT1_TOP) == 0U) &&
+                 (LimitActive(IO_LIFT1_BOTTOM) == 0U)) ||
+                ((LimitActive(IO_LIFT2_TOP) == 0U) &&
+                 (LimitActive(IO_LIFT2_BOTTOM) == 0U)))
             {
                 EnterFault(2U);
             }
@@ -479,23 +692,52 @@ void Stepper_Task(void)
             {
                 EnterFault(5U);
             }
-            else if (StartMotion(0U) == HAL_OK)
-            {
-                descent_reported = 1U;
-                UDP_Manager_SendStatus("STAIR_AUTO_DOWN");
-                UDP_Manager_SendStatus("ACT_BUSY:XUONG");
-            }
             else
             {
-                EnterFault(2U);
+                descent_reported = 1U;
+                HCSR04_SetEnabled(0U);
+                if (LimitActive(IO_LIFT1_TOP) != 0U)
+                {
+                    auto_descent_state = AUTO_DESCENT_ADVANCE_REAR;
+                    auto_descent_started = now;
+                    UDP_Manager_SendStatus("ACT_STEP:XUONG_FRONT_TOP");
+                }
+                else
+                {
+                    auto_descent_state = AUTO_DESCENT_RAISE_FRONT;
+                    if (StartMotion(1U, 1U) != HAL_OK) EnterFault(4U);
+                }
+                UDP_Manager_SendStatus("ACT_BUSY:XUONG");
             }
         }
     }
 
-    if ((level_state == LEVEL_AT_BOTTOM) && (descent_reported != 0U))
+    if ((auto_descent_state == AUTO_DESCENT_ADVANCE_REAR) &&
+             ((uint32_t)(now - auto_descent_started) >= AUTO_DOWN_REAR_ADVANCE_MS))
     {
-        descent_reported = 0U;
-        UDP_Manager_SendStatus("ACT_DONE:XUONG");
+        if (LimitsContradictory(1U))
+        {
+            EnterFault(2U);
+        }
+        else if (LimitActive(IO_LIFT2_TOP) != 0U)
+        {
+            UDP_Manager_SendStatus("ACT_STEP:XUONG_REAR_TOP");
+            if (!AtBothTopLimits()) EnterFault(2U);
+            else
+            {
+                auto_descent_state = AUTO_DESCENT_LOWER_BOTH;
+                if (StartMotion(0U, 3U) != HAL_OK) EnterFault(4U);
+            }
+        }
+        else if (LimitActive(IO_LIFT2_BOTTOM) != 0U)
+        {
+            auto_descent_state = AUTO_DESCENT_RAISE_REAR;
+            if (StartMotion(1U, 2U) != HAL_OK) EnterFault(4U);
+        }
+        else
+        {
+            EnterFault(2U);
+        }
     }
 
     if ((level_state == LEVEL_FAULT) && (fault_reported == 0U))
@@ -507,4 +749,80 @@ void Stepper_Task(void)
         UDP_Manager_SendStatus(message);
         fault_reported = 1U;
     }
+}
+
+static Stepper_CommandResult StartAxis(uint8_t index,
+                                       uint8_t upward,
+                                       const char *done_status)
+{
+    IO_Signal source_limit;
+    IO_Signal target_limit;
+    uint8_t mask;
+
+    if (Stepper_IsMotionActive() != 0U) return STEPPER_COMMAND_BUSY;
+    if (level_state == LEVEL_FAULT) return STEPPER_COMMAND_LIMIT_FAULT;
+    if (index > 1U) return STEPPER_COMMAND_LIMIT_FAULT;
+    if (LimitsContradictory(index) != 0U) return STEPPER_COMMAND_LIMIT_FAULT;
+
+    source_limit = upward ? channels[index].bottom_limit : channels[index].top_limit;
+    target_limit = upward ? channels[index].top_limit : channels[index].bottom_limit;
+    if ((LimitActive(source_limit) == 0U) || (LimitActive(target_limit) != 0U))
+    {
+        return STEPPER_COMMAND_NOT_AT_BOTTOM;
+    }
+
+    axis_done_status = done_status;
+    mask = (uint8_t)(1U << index);
+    if (StartMotion(upward, mask) != HAL_OK)
+    {
+        return STEPPER_COMMAND_TIMER_FAULT;
+    }
+    return STEPPER_COMMAND_OK;
+}
+
+Stepper_CommandResult Stepper_NangTruoc(void)
+{
+    return StartAxis(0U, 1U, "ACT_DONE:NANG_TRUOC");
+}
+
+Stepper_CommandResult Stepper_NangSau(void)
+{
+    return StartAxis(1U, 1U, "ACT_DONE:NANG_SAU");
+}
+
+Stepper_CommandResult Stepper_HaTruoc(void)
+{
+    return StartAxis(0U, 0U, "ACT_DONE:HA_TRUOC");
+}
+
+Stepper_CommandResult Stepper_HaSau(void)
+{
+    return StartAxis(1U, 0U, "ACT_DONE:HA_SAU");
+}
+
+Stepper_CommandResult Stepper_Xuong(void)
+{
+    if (Stepper_IsMotionActive() != 0U) return STEPPER_COMMAND_BUSY;
+    if (level_state == LEVEL_FAULT) return STEPPER_COMMAND_LIMIT_FAULT;
+    if (LimitsContradictory(0U) || LimitsContradictory(1U) ||
+        ((LimitActive(IO_LIFT1_TOP) == 0U) &&
+         (LimitActive(IO_LIFT1_BOTTOM) == 0U)) ||
+        ((LimitActive(IO_LIFT2_TOP) == 0U) &&
+         (LimitActive(IO_LIFT2_BOTTOM) == 0U)))
+        return STEPPER_COMMAND_NOT_AT_BOTTOM;
+    hcsr04_after_climb = 0U;
+    descent_reported = 1U;
+    HCSR04_SetEnabled(0U);
+    full_down_done_status = "ACT_DONE:XUONG";
+    if (LimitActive(IO_LIFT1_TOP) != 0U)
+    {
+        auto_descent_state = AUTO_DESCENT_ADVANCE_REAR;
+        auto_descent_started = HAL_GetTick();
+    }
+    else
+    {
+        auto_descent_state = AUTO_DESCENT_RAISE_FRONT;
+        if (StartMotion(1U, 1U) != HAL_OK) return STEPPER_COMMAND_TIMER_FAULT;
+    }
+    return STEPPER_COMMAND_OK;
 }

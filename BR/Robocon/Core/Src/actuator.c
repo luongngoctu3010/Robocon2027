@@ -51,7 +51,7 @@ static const Actuator_Piece pieces[] = {
      IO_MUSTIKA_LIFT_COIL_A, IO_MUSTIKA_LIFT_COIL_B, "MUSTIKA"}
 };
 
-/* The retained third cylinder/valve channels are intentionally unused. */
+/* Valve IDs follow Earth grip/lift, Sky grip/lift, then Mustika grip/lift. */
 static const Actuator_Valve valves[] = {
     {IO_EARTH_GRIP_HOME, IO_EARTH_GRIP_EXTEND,
      IO_EARTH_GRIP_COIL_A, IO_EARTH_GRIP_COIL_B},
@@ -159,13 +159,16 @@ static Actuator_StartResult Start(const Actuator_Piece *piece, uint8_t drop)
     }
     if (drop != 0U)
     {
-        if ((LimitActive(piece->grip_out) == 0U) || (LimitActive(piece->lift_out) == 0U))
+        /* A = retract: a carried piece starts with grip retracted and lift
+         * extended. Dropping first lowers the lift, then releases the grip. */
+        if ((LimitActive(piece->grip_home) == 0U) || (LimitActive(piece->lift_out) == 0U))
             return ACTUATOR_START_IO_ERROR;
         phase = PHASE_LIFT_DOWN;
     }
     else
     {
-        if ((LimitActive(piece->grip_home) == 0U) || (LimitActive(piece->lift_home) == 0U))
+        /* Pick-up starts with the grip released and lift lowered. */
+        if ((LimitActive(piece->grip_out) == 0U) || (LimitActive(piece->lift_home) == 0U))
             return ACTUATOR_START_IO_ERROR;
         phase = PHASE_GRIP_CLOSE;
     }
@@ -209,13 +212,14 @@ Actuator_StartResult Actuator_MoveValve(uint8_t valve_id,
         LatchFault("ACT_FAULT:LIMIT_CONTRADICTION");
         return ACTUATOR_START_LATCHED_FAULT;
     }
-    target_active = (action == 1U) ? extend_active : home_active;
+    /* action 1 = retract (coil A); action 2 = release/extend (coil B). */
+    target_active = (action == 1U) ? home_active : extend_active;
     if (target_active != 0U) return ACTUATOR_START_IO_ERROR;
 
     AllValvesOff();
     active_piece = NULL;
     direct_valve_index = (uint8_t)(valve_id - 1U);
-    direct_valve_extend = (uint8_t)(action == 1U);
+    direct_valve_extend = (uint8_t)(action == 2U);
     stroke_timeout_ms = timeout_ms;
     phase_started_ms = HAL_GetTick();
     phase = PHASE_DIRECT_MOVE;
@@ -299,11 +303,11 @@ void Actuator_Task(void)
             break;
         case PHASE_LIFT_UP:
             home = active_piece->lift_home; out = active_piece->lift_out;
-            coil_on = active_piece->lift_a; coil_off = active_piece->lift_b;
+            coil_on = active_piece->lift_b; coil_off = active_piece->lift_a;
             break;
         case PHASE_LIFT_DOWN:
             home = active_piece->lift_home; out = active_piece->lift_out;
-            coil_on = active_piece->lift_b; coil_off = active_piece->lift_a;
+            coil_on = active_piece->lift_a; coil_off = active_piece->lift_b;
             break;
         case PHASE_GRIP_OPEN:
             home = active_piece->grip_home; out = active_piece->grip_out;
@@ -312,10 +316,10 @@ void Actuator_Task(void)
         case PHASE_DIRECT_MOVE:
             home = valves[direct_valve_index].home;
             out = valves[direct_valve_index].extend;
-            coil_on = direct_valve_extend ? valves[direct_valve_index].coil_a :
-                                             valves[direct_valve_index].coil_b;
-            coil_off = direct_valve_extend ? valves[direct_valve_index].coil_b :
-                                              valves[direct_valve_index].coil_a;
+            coil_on = direct_valve_extend ? valves[direct_valve_index].coil_b :
+                                             valves[direct_valve_index].coil_a;
+            coil_off = direct_valve_extend ? valves[direct_valve_index].coil_a :
+                                              valves[direct_valve_index].coil_b;
             break;
         default:
             LatchFault("ACT_FAULT:BAD_PHASE"); return;
@@ -326,9 +330,9 @@ void Actuator_Task(void)
         LatchFault("ACT_FAULT:LIMIT_CONTRADICTION");
         return;
     }
-    reached = (uint8_t)((phase == PHASE_LIFT_DOWN || phase == PHASE_GRIP_OPEN ||
-                         (phase == PHASE_DIRECT_MOVE && direct_valve_extend == 0U)) ?
-                        LimitActive(home) : LimitActive(out));
+    reached = (uint8_t)((phase == PHASE_LIFT_UP || phase == PHASE_GRIP_OPEN ||
+                         (phase == PHASE_DIRECT_MOVE && direct_valve_extend != 0U)) ?
+                        LimitActive(out) : LimitActive(home));
     if (reached != 0U)
     {
         (void)IO_Write(coil_on, GPIO_PIN_RESET);

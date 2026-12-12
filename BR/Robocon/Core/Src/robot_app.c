@@ -26,6 +26,7 @@
 #define YAW_RATE_PID_INTEGRAL_MAX  8000.0f
 #define YAW_RATE_PID_DT_MIN        0.005f
 #define YAW_RATE_PID_DT_MAX        0.100f
+#define STEPPER_AUTO_REFRESH_MS       40U
 #define CONTROL_ITEM_MOTION        0U
 #define CONTROL_ITEM_SERVO         1U
 #define CONTROL_ITEM_PROTOCOL_V1   2U
@@ -65,12 +66,147 @@ static uint8_t v1_ack_cache_next;
 static float yaw_pid_integral;
 static float yaw_pid_previous_rate;
 static uint32_t yaw_pid_last_tick;
+static uint32_t stepper_auto_refresh_tick;
+static uint8_t stepper_auto_drive_active;
+typedef enum
+{
+    EARTH_STACK_IDLE = 0U,
+    EARTH_STACK_WAIT_TOP,
+    EARTH_STACK_WAIT_DROP,
+    EARTH_STACK_WAIT_BOTTOM,
+    EARTH_STACK_FAULT
+} EarthStackState;
+static EarthStackState earth_stack_state;
+static uint8_t earth_successful_drop_count;
+static void SignalAlert(void);
+
+static uint8_t EarthStack_IsActive(void)
+{
+    return (uint8_t)(earth_stack_state != EARTH_STACK_IDLE);
+}
+
+static void EarthStack_StartLowering(const char *failure_status)
+{
+    Stepper_CommandResult result = Stepper_HaThan();
+    if (result == STEPPER_COMMAND_OK)
+    {
+        earth_stack_state = EARTH_STACK_WAIT_BOTTOM;
+        UDP_Manager_SendStatus("ACT_STEP:EARTH_BODY_LOWERING");
+    }
+    else
+    {
+        earth_stack_state = EARTH_STACK_FAULT;
+        UDP_Manager_SendStatus((failure_status != NULL) ? failure_status :
+                               "ACT_FAULT:EARTH_BODY_LOWER");
+    }
+}
+
+static void EarthStack_StartDropAtTop(void)
+{
+    Actuator_StartResult result = Actuator_ThaEarth();
+    if (result == ACTUATOR_START_OK)
+    {
+        earth_stack_state = EARTH_STACK_WAIT_DROP;
+        UDP_Manager_SendStatus("ACT_BUSY:THA_EARTH");
+        return;
+    }
+
+    if (result == ACTUATOR_START_NOT_COMMISSIONED)
+        UDP_Manager_SendStatus("ACT_REJECTED:NOT_COMMISSIONED");
+    else if (result == ACTUATOR_START_BUSY)
+        UDP_Manager_SendStatus("ACT_REJECTED:BUSY");
+    else if (result == ACTUATOR_START_LATCHED_FAULT)
+        UDP_Manager_SendStatus("ACT_REJECTED:FAULT_LATCHED");
+    else
+        UDP_Manager_SendStatus("ACT_REJECTED:LIMIT_OR_IO");
+    EarthStack_StartLowering("ACT_FAULT:EARTH_BODY_RECOVERY");
+}
+
+static void EarthStack_Service(void)
+{
+    if (earth_stack_state == EARTH_STACK_WAIT_TOP)
+    {
+        if (Stepper_IsFaulted() != 0U)
+        {
+            earth_stack_state = EARTH_STACK_FAULT;
+            UDP_Manager_SendStatus("ACT_FAULT:EARTH_BODY_RAISE");
+        }
+        else if ((Stepper_IsMotionActive() == 0U) &&
+                 (Stepper_IsAtTop() != 0U))
+        {
+            EarthStack_StartDropAtTop();
+        }
+    }
+    else if (earth_stack_state == EARTH_STACK_WAIT_BOTTOM)
+    {
+        if (Stepper_IsFaulted() != 0U)
+        {
+            earth_stack_state = EARTH_STACK_FAULT;
+            UDP_Manager_SendStatus("ACT_FAULT:EARTH_BODY_LOWER");
+        }
+        else if ((Stepper_IsMotionActive() == 0U) &&
+                 (Stepper_IsAtBottom() != 0U))
+        {
+            earth_stack_state = EARTH_STACK_IDLE;
+            UDP_Manager_SendStatus("ACT_DONE:THA_EARTH");
+        }
+    }
+}
 
 static void ResetYawRatePid(void)
 {
     yaw_pid_integral = 0.0f;
     yaw_pid_previous_rate = 0.0f;
     yaw_pid_last_tick = 0U;
+}
+
+/* Local stair sequences own the hoverboard during their timed advances.
+ * Refresh UART so the MiniPC watchdog cannot interrupt either sequence. */
+static void ServiceStepperAutoDrive(uint32_t now)
+{
+    int16_t speed_normalized;
+    uint8_t requested = Stepper_GetAutoDriveSpeed(&speed_normalized);
+
+    if (requested != 0U)
+    {
+        if ((stepper_auto_drive_active == 0U) ||
+            ((uint32_t)(now - stepper_auto_refresh_tick) >=
+             STEPPER_AUTO_REFRESH_MS))
+        {
+            if (UART_Manager_SendMotion(0, speed_normalized) != HAL_OK)
+            {
+                (void)UART_Manager_SendMotion(0, 0);
+                stepper_auto_drive_active = 0U;
+                motion_active = 0U;
+                watchdog_stopped = 1U;
+                (void)IO_Write(IO_FAULT_LED, GPIO_PIN_SET);
+                SignalAlert();
+                Stepper_Abort();
+                UDP_Manager_SendStatus("ACT_FAULT:AUTO_DOWN_UART");
+                return;
+            }
+            stepper_auto_drive_active = 1U;
+            stepper_auto_refresh_tick = now;
+            last_motion_tick = now;
+            motion_active = 1U;
+            watchdog_stopped = 0U;
+        }
+        return;
+    }
+
+    if (stepper_auto_drive_active != 0U)
+    {
+        if (UART_Manager_SendMotion(0, 0) != HAL_OK)
+        {
+            (void)IO_Write(IO_FAULT_LED, GPIO_PIN_SET);
+            SignalAlert();
+            UDP_Manager_SendStatus("ACT_FAULT:AUTO_DOWN_STOP");
+        }
+        stepper_auto_drive_active = 0U;
+        motion_active = 0U;
+        watchdog_stopped = 1U;
+        last_motion_tick = now;
+    }
 }
 
 /* BNO08x closes the angular-rate loop; without a fresh IMU sample this
@@ -197,6 +333,7 @@ static void SendMotionStop(const char *status)
 {
     Actuator_Abort();
     Stepper_Abort();
+    earth_stack_state = EARTH_STACK_IDLE;
     if (UART_Manager_SendMotion(0, 0) == HAL_OK)
     {
         ResetYawRatePid();
@@ -303,6 +440,10 @@ static void HandleStepperClimb(Stepper_CommandResult (*climb_fn)(void),
         UDP_Manager_SendStatus("ACT_FAULT:UART_TX");
         return;
     }
+    ResetYawRatePid();
+    motion_active = 0U;
+    watchdog_stopped = 1U;
+    last_motion_tick = HAL_GetTick();
 
     result = climb_fn();
     if (result == STEPPER_COMMAND_OK)
@@ -350,6 +491,50 @@ static uint8_t DispatchActuatorCommand(Robot_TextCommand cmd)
     {
         if (table[i].command == cmd)
         {
+            if ((cmd == ROBOT_CMD_THA_EARTH) &&
+                ((earth_successful_drop_count == 1U) ||
+                 (earth_successful_drop_count == 3U)))
+            {
+                Stepper_CommandResult step_result;
+                if ((Actuator_IsBusy() != 0U) ||
+                    (Stepper_IsMotionActive() != 0U) ||
+                    (Stepper_IsFaulted() != 0U))
+                {
+                    UDP_Manager_SendStatus("COMMAND_REJECTED:BUSY");
+                    return 1U;
+                }
+                if (UART_Manager_SendMotion(0, 0) != HAL_OK)
+                {
+                    UDP_Manager_SendStatus("ACT_FAULT:UART_TX");
+                    return 1U;
+                }
+                ResetYawRatePid();
+                motion_active = 0U;
+                watchdog_stopped = 1U;
+                if (Stepper_IsAtTop() != 0U)
+                {
+                    EarthStack_StartDropAtTop();
+                }
+                else
+                {
+                    step_result = Stepper_RaiseEarthStack();
+                    if (step_result == STEPPER_COMMAND_OK)
+                    {
+                        earth_stack_state = EARTH_STACK_WAIT_TOP;
+                        UDP_Manager_SendStatus("ACT_BUSY:THA_EARTH");
+                    }
+                    else
+                    {
+                        UDP_Manager_SendStatus(
+                            (step_result == STEPPER_COMMAND_LIMIT_FAULT) ?
+                            "ACT_FAULT:LIMIT_STATE" :
+                            (step_result == STEPPER_COMMAND_TIMER_FAULT) ?
+                            "ACT_FAULT:STEPPER_TIMER" :
+                            "COMMAND_REJECTED:EARTH_BODY_NOT_READY");
+                    }
+                }
+                return 1U;
+            }
             Actuator_StartResult result = table[i].handler();
             char response[64];
             if (result == ACTUATOR_START_OK)
@@ -390,6 +575,7 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
             ResetYawRatePid();
             Actuator_Abort();
             Stepper_Abort();
+            earth_stack_state = EARTH_STACK_IDLE;
             motion_active = 0U;
             watchdog_stopped = 1U;
             last_motion_tick = HAL_GetTick();
@@ -403,6 +589,11 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
             if ((Protocol_ParseMotionV1(packet, &command) == 0U))
             {
                 return ROBOT_V1_ACK_BAD_VALUE;
+            }
+            if ((EarthStack_IsActive() != 0U) &&
+                ((command.vx_mm_s != 0) || (command.wz_mrad_s != 0)))
+            {
+                return ROBOT_V1_ACK_SAFETY_STOP;
             }
             if ((Stepper_IsMotionActive() != 0U) &&
                 ((command.vx_mm_s != 0) || (command.wz_mrad_s != 0)))
@@ -479,6 +670,7 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
 
         case ROBOT_V1_CMD_ACTUATOR:
         {
+            if (EarthStack_IsActive() != 0U) return ROBOT_V1_ACK_BUSY;
             uint16_t timeout_ms = (uint16_t)packet->payload[2] |
                                   ((uint16_t)packet->payload[3] << 8);
             Actuator_StartResult result = Actuator_MoveValve(
@@ -605,6 +797,11 @@ static void ProcessControl(const ControlQueueItem *item)
     if (item->type == CONTROL_ITEM_SERVO)
     {
         uint8_t angle_deg;
+        if (EarthStack_IsActive() != 0U)
+        {
+            UDP_Manager_SendStatus("COMMAND_REJECTED:EARTH_STACK_ACTIVE");
+            return;
+        }
         if (Protocol_ParseServoAngle(data, length, &angle_deg) == 0U)
         {
             UDP_Manager_SendStatus("SERVO_REJECTED:BAD_PACKET");
@@ -628,6 +825,12 @@ static void ProcessControl(const ControlQueueItem *item)
         return;
     }
 
+    if (EarthStack_IsActive() != 0U)
+    {
+        UDP_Manager_SendStatus("COMMAND_REJECTED:EARTH_STACK_ACTIVE");
+        return;
+    }
+
     if (text_command == ROBOT_CMD_LEO)
     {
         HandleStepperClimb(Stepper_StartClimb, "ACT_BUSY:LEO");
@@ -643,6 +846,42 @@ static void ProcessControl(const ControlQueueItem *item)
     if (text_command == ROBOT_CMD_NANG_THAN)
     {
         HandleStepperClimb(Stepper_NangThan, "ACT_BUSY:NANG_THAN");
+        return;
+    }
+
+    if (text_command == ROBOT_CMD_HA_THAN)
+    {
+        HandleStepperClimb(Stepper_HaThan, "ACT_BUSY:HA_THAN");
+        return;
+    }
+
+    if (text_command == ROBOT_CMD_NANG_TRUOC)
+    {
+        HandleStepperClimb(Stepper_NangTruoc, "ACT_BUSY:NANG_TRUOC");
+        return;
+    }
+
+    if (text_command == ROBOT_CMD_NANG_SAU)
+    {
+        HandleStepperClimb(Stepper_NangSau, "ACT_BUSY:NANG_SAU");
+        return;
+    }
+
+    if (text_command == ROBOT_CMD_HA_TRUOC)
+    {
+        HandleStepperClimb(Stepper_HaTruoc, "ACT_BUSY:HA_TRUOC");
+        return;
+    }
+
+    if (text_command == ROBOT_CMD_HA_SAU)
+    {
+        HandleStepperClimb(Stepper_HaSau, "ACT_BUSY:HA_SAU");
+        return;
+    }
+
+    if (text_command == ROBOT_CMD_XUONG)
+    {
+        HandleStepperClimb(Stepper_Xuong, "ACT_BUSY:XUONG");
         return;
     }
 
@@ -720,11 +959,37 @@ void RobotApp_Task(void)
     BNO08x_Task();
     Encoder_Update();
     Stepper_Task();
+    EarthStack_Service();
+    ServiceStepperAutoDrive(now);
     Actuator_Task();
     {
         const char *actuator_status = Actuator_TakeStatus();
         if (actuator_status != NULL)
-            UDP_Manager_SendStatus(actuator_status);
+        {
+            if (strcmp(actuator_status, "ACT_DONE:THA_EARTH") == 0)
+            {
+                if (earth_successful_drop_count < 4U)
+                    ++earth_successful_drop_count;
+                if (earth_stack_state == EARTH_STACK_WAIT_DROP)
+                {
+                    UDP_Manager_SendStatus("ACT_STEP:EARTH_RELEASED_BODY_LOWERING");
+                    EarthStack_StartLowering("ACT_FAULT:EARTH_BODY_LOWER");
+                }
+                else
+                {
+                    UDP_Manager_SendStatus(actuator_status);
+                }
+            }
+            else
+            {
+                if ((earth_stack_state == EARTH_STACK_WAIT_DROP) &&
+                    (strncmp(actuator_status, "ACT_FAULT:", 10U) == 0))
+                {
+                    earth_stack_state = EARTH_STACK_FAULT;
+                }
+                UDP_Manager_SendStatus(actuator_status);
+            }
+        }
     }
 
     if ((motion_active != 0U) &&
