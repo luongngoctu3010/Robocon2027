@@ -1,4 +1,6 @@
 """Start BR core nodes; hardware-dependent sources are opt-in arguments."""
+import os
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -39,7 +41,10 @@ def generate_launch_description():
                               description="Path to commissioned BR URDF/Xacro; required when description publishing is enabled"),
         DeclareLaunchArgument("stm32_ip", default_value="192.168.10.1"),
         DeclareLaunchArgument("color_source", default_value="0"),
-        DeclareLaunchArgument("depth_dump", default_value="/home/codientu/Robocon/br_robot/br_vision/depth_dump"),
+        DeclareLaunchArgument("vision_module_path", default_value=os.environ.get("BR_VISION_DIR", "")),
+        DeclareLaunchArgument("detector_config", default_value=os.environ.get("BR_VISION_CONFIG", "")),
+        DeclareLaunchArgument("openni_path", default_value=os.environ.get("BR_OPENNI2_PATH", "")),
+        DeclareLaunchArgument("depth_dump", default_value=os.environ.get("BR_DEPTH_DUMP", "")),
         DeclareLaunchArgument("scan_input_topic", default_value="/scan"),
     ]
     nodes = [
@@ -51,9 +56,12 @@ def generate_launch_description():
         Node(package="br_camera", executable="camera", name="br_camera", output="screen",
              condition=IfCondition(LaunchConfiguration("enable_camera")),
              parameters=[{"color_source": LaunchConfiguration("color_source"),
+                          "openni_path": LaunchConfiguration("openni_path"),
                           "depth_dump": LaunchConfiguration("depth_dump")}]),
         Node(package="br_vision", executable="vision", name="br_vision", output="screen",
-             condition=IfCondition(LaunchConfiguration("enable_vision"))),
+             condition=IfCondition(LaunchConfiguration("enable_vision")),
+             parameters=[{"detector_module_path": LaunchConfiguration("vision_module_path"),
+                          "detector_config": LaunchConfiguration("detector_config")}]),
         Node(package="br_lidar", executable="lidar_monitor", name="br_lidar", output="screen",
              condition=IfCondition(LaunchConfiguration("enable_lidar_monitor")),
              parameters=[{"input_topic": LaunchConfiguration("scan_input_topic")}]),

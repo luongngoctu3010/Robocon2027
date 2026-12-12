@@ -1,5 +1,6 @@
 """ROS 2 Astra RGB-D source: OpenCV UVC color + isolated Orbbec depth_dump."""
 import os
+from pathlib import Path
 import subprocess
 import threading
 import time
@@ -13,8 +14,8 @@ from sensor_msgs.msg import Image
 
 from .depth_stream import read_depth_frame
 
-DEFAULT_OPENNI = "/home/codientu/Downloads/Orbbec_OpenNI_v2.3.0.86-beta6_linux_release/OpenNI_2.3.0.86_202210111154_4c8f5aa4_beta6_linux_x64/OpenNI_2.3.0.86_202210111154_4c8f5aa4_beta6_linux/tools/NiViewer"
-DEFAULT_DEPTH_DUMP = "/home/codientu/Robocon/br_robot/br_vision/depth_dump"
+DEFAULT_OPENNI = os.environ.get("BR_OPENNI2_PATH", "")
+DEFAULT_DEPTH_DUMP = os.environ.get("BR_DEPTH_DUMP", "")
 
 
 class BrCameraNode(Node):
@@ -82,12 +83,19 @@ class BrCameraNode(Node):
             self.get_logger().warning("UVC reports %dx%d (requested %dx%d)" % (*actual, self.width, self.height))
 
     def _start_depth(self):
-        openni = str(self.get_parameter("openni_path").value)
-        binary = str(self.get_parameter("depth_dump").value)
-        if not os.path.isfile(os.path.join(openni, "libOpenNI2.so")):
-            raise RuntimeError("OpenNI2 runtime missing at %s" % openni)
+        openni_root = Path(str(self.get_parameter("openni_path").value)).expanduser()
+        candidates = (openni_root, openni_root / "libs", openni_root / "sdk" / "libs")
+        openni = next((str(path.resolve()) for path in candidates
+                       if (path / "libOpenNI2.so").is_file()), "")
+        if not openni:
+            raise RuntimeError(
+                "OpenNI2 runtime is unset or missing; set BR_OPENNI2_PATH to the "
+                "Orbbec SDK root or directory containing libOpenNI2.so")
         if not os.path.isfile(os.path.join(openni, "OpenNI2", "Drivers", "liborbbec.so")):
             raise RuntimeError("Orbbec Astra driver missing under %s/OpenNI2/Drivers" % openni)
+        binary = str(Path(str(self.get_parameter("depth_dump").value)).expanduser())
+        if not binary:
+            raise RuntimeError("BR_DEPTH_DUMP is unset; start with python3 Robocon.py")
         if not os.path.isfile(binary) or not os.access(binary, os.X_OK):
             raise RuntimeError("depth_dump binary missing or not executable: %s" % binary)
         env = dict(os.environ)

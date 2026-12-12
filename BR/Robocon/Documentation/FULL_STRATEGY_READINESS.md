@@ -4,7 +4,7 @@ Tài liệu này tổng hợp các kết quả cần đạt để MiniPC và STM
 
 ## Trạng thái hiện tại
 
-- `Robocon.py` hiện giữ danh sách kế hoạch và kiểm tra preflight. Bộ điều phối thực thi full mission và ghép nhiều model vẫn chưa có; chương trình không được phép tự chạy chiến thuật cho tới khi hoàn tất phần này.
+- `Robocon.py` đã có bộ điều phối full mission và bộ nạp/ghép nhiều model; ROS 2 Task Manager cung cấp FSM có điều kiện và `br_navigation` thực thi action Nav2. Đây là trạng thái phần mềm, chưa phải nghiệm thu phần cứng. Chạy `python3 Robocon.py --preflight-only` để xem blockers hiện thời.
 - Waypoint map-frame chưa được đo và điền. Các cờ an toàn Nav2 còn tắt.
 - ROS2 chưa có nguồn odometry bánh xe/IMU đã hiệu chuẩn và driver LiDAR đúng model được xác nhận.
 - Hiệu chuẩn hình học RGB-D chưa xác nhận. Model hiện tại không đại diện cho toàn bộ các lớp của nhiệm vụ.
@@ -24,7 +24,7 @@ Tài liệu này tổng hợp các kết quả cần đạt để MiniPC và STM
 - [ ] Hiệu chuẩn góc MG995 camera và MG995 xoay mặt Sky; chứng minh chiều trái/phải, điểm giữa và góc giới hạn đúng.
 - [ ] Ghi tọa độ map-frame đo thực tế cho waypoint xuất phát, chân dốc, Transfer, điểm staging Earth L1/L2, Tower 1/2 và trụ trung tâm; kiểm tra hướng yaw và hệ tọa độ.
 - [ ] Cấu hình footprint, inflation, tốc độ, gia tốc, costmap, planner A* và recovery phù hợp kích thước robot, ramp và tải block; chỉ bật cờ safety sau nghiệm thu.
-- [ ] Có một launch/entrypoint duy nhất khởi động đúng ROS2, driver cảm biến, localization, Nav2, bridge và chiến thuật; không phụ thuộc shell environment ngầm.
+- [ ] `python3 Robocon.py` là entrypoint trận đấu duy nhất; wrapper camera gọi lại entrypoint này. ROS bringup riêng chỉ dùng phát triển/chẩn đoán. Mọi dependency ngoài checkout phải cấu hình qua biến môi trường hoặc launch argument tường minh.
 
 ## B. Cảm biến, định vị và ROS2
 

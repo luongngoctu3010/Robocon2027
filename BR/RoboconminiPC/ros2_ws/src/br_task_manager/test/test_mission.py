@@ -20,6 +20,14 @@ class MissionTest(unittest.TestCase):
         self.m.handle({"name": "ARRIVED_RAMP_ENTRY"}, self.next_time())
         self.m.handle({"name": "ARRIVED_TRANSFER"}, self.next_time())
 
+    def climb_to_l2(self):
+        self.m.handle({"name": "ARRIVED_STAIRS_L1"}, self.next_time())
+        self.m.handle({"name": "L2_REACHED"}, self.next_time())
+
+    def descend_to_l1(self):
+        self.m.handle({"name": "ARRIVED_STAIRS_L2"}, self.next_time())
+        self.m.handle({"name": "L1_REACHED"}, self.next_time())
+
     def run_two_towers_to_sanctuary(self):
         self.go_to_transfer()
         self.m.handle({"name": "BLOCKS_SECURED", "earth": 1, "sky": 0}, self.next_time())
@@ -33,10 +41,13 @@ class MissionTest(unittest.TestCase):
         self.m.handle({"name": "TOWER1_COMPLETE"}, self.next_time())
         self.m.handle({"name": "ARRIVED_TRANSFER"}, self.next_time())
         self.m.handle({"name": "BLOCKS_SECURED", "earth": 1, "sky": 0}, self.next_time())
+        self.climb_to_l2()
         self.m.handle({"name": "ARRIVED_EARTH_STAGE_L2"}, self.next_time())
         self.m.handle({"name": "EARTH_STAGED_L2"}, self.next_time())
+        self.descend_to_l1()
         self.m.handle({"name": "ARRIVED_TRANSFER"}, self.next_time())
         self.m.handle({"name": "BLOCKS_SECURED", "earth": 1, "sky": 1}, self.next_time())
+        self.climb_to_l2()
         self.m.handle({"name": "ARRIVED_TOWER2"}, self.next_time())
         self.m.handle({"name": "TOWER2_EARTH_BASE_PLACED"}, self.next_time())
         self.m.handle({"name": "TOWER2_EARTH_MIDDLE_PLACED"}, self.next_time())
@@ -46,9 +57,11 @@ class MissionTest(unittest.TestCase):
         self.run_two_towers_to_sanctuary()
         self.assertEqual(self.m.state, State.CHECK_SANCTUARY)
         self.assertEqual(self.m.handle({"name": "SANCTUARY_VERIFIED", "complete_towers": 2,
-                                        "complete_tower_in_shared_area": True}, self.next_time())[0]["state"], State.WAIT_MUSTIKA.value)
+                                        "complete_tower_in_shared_area": True}, self.next_time())[0]["state"], State.NAVIGATE_STAIRS_L2.value)
+        self.descend_to_l1()
         self.m.handle({"name": "MUSTIKA_HANDOVER_READY"}, self.next_time())
         self.m.handle({"name": "MUSTIKA_SECURED", "stable_grip": True}, self.next_time())
+        self.climb_to_l2()
         self.m.handle({"name": "ARRIVED_CENTRAL_PILLAR"}, self.next_time())
         self.m.handle({"name": "MUSTIKA_ENSHRINED", "stable_in_receptacle": True}, self.next_time())
         self.assertEqual(self.m.state, State.MISSION_COMPLETE)
@@ -106,11 +119,14 @@ class MissionTest(unittest.TestCase):
         self.assertTrue(self.m.tower1_complete)
         self.m.handle({"name": "ARRIVED_TRANSFER"}, self.next_time())
         self.m.handle({"name": "BLOCKS_SECURED", "earth": 1, "sky": 0}, self.next_time())
+        self.climb_to_l2()
         self.m.handle({"name": "ARRIVED_EARTH_STAGE_L2"}, self.next_time())
         self.m.handle({"name": "EARTH_STAGED_L2"}, self.next_time())
+        self.descend_to_l1()
         self.assertTrue(self.m.earth_staged_l2)
         self.m.handle({"name": "ARRIVED_TRANSFER"}, self.next_time())
         self.m.handle({"name": "BLOCKS_SECURED", "earth": 1, "sky": 1}, self.next_time())
+        self.climb_to_l2()
         self.m.handle({"name": "ARRIVED_TOWER2"}, self.next_time())
         self.m.handle({"name": "TOWER2_EARTH_BASE_PLACED"}, self.next_time())
         self.m.handle({"name": "TOWER2_EARTH_MIDDLE_PLACED"}, self.next_time())

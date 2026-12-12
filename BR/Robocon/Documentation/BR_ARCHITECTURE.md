@@ -62,7 +62,7 @@ flowchart LR
 | System | Responsibilities | Boundary |
 | --- | --- | --- |
 | MiniPC | RGB-D capture, block recognition, LiDAR processing, mapping/localization/navigation, strategy state machine, operator diagnostics | Publishes validated motion/task requests; it does not directly drive MCU pins. |
-| Ethernet UDP | Carries versioned commands from MiniPC to STM32 and telemetry/ACK/FAULT back | BR v1 bridge currently uses command port 5005 and status/telemetry paths documented in `UDP_PROTOCOL.md`; legacy ports remain for compatibility. |
+| Ethernet UDP | Carries versioned commands from MiniPC to STM32 and telemetry/ACK/FAULT back | The ROS 2 bridge owns motion and task actuator commands on port 5005; telemetry/status use ports 5001/5002. MG995 positional commands use the STM32 legacy servo endpoint on 5006. |
 | STM32 | Validates commands, enforces motion timeout, samples local sensors and controls motor/servo/stepper/pneumatic interfaces. The paired TB6600 motors drive gears and rack bars to lift the body; they do not propel the robot up the Ground-to-L1 ramp. The pneumatic sequencer exists, but its commissioning gate defaults off. A pure fail-closed Safety Manager policy is not yet connected to GPIO or RobotApp. | Owns real-time outputs and must reject invalid/stale commands. E-stop/fault polarity, reset source, hardware watchdog and physical stop chain remain unverified. |
 | External drivers | Hoverboard controller boards, TB6600 modules and rated valve drivers switch motor/coil power | MCU GPIO must not drive motor or solenoid loads directly. |
 
@@ -73,22 +73,19 @@ STM32 state and faults return to ROS 2 for mission gating.
 
 ## Runtime command ownership
 
-There are currently two MiniPC control paths. Only one should be allowed to
-send commands to the robot at a time:
+There is one supported full-mission entry point: `python3 Robocon.py`. It owns
+the editable mission sequence and starts the ROS 2 runtime after preflight.
+Mission/task actions and Nav2 motion go through the ROS 2 task manager and UDP
+bridge. The mission executor uses the STM32 servo endpoint for camera pan and
+can send STOP directly on failure. Compatibility shell scripts forward to
+`Robocon.py`; they do not start another strategy or motor publisher.
 
-| Path | MiniPC process | Wire format | What currently works |
-| --- | --- | --- | --- |
-| Direct camera test / early strategy | `/home/codientu/Robocon/Robocon.py` | Legacy text and servo datagrams to UDP 5005/5006; reads status on 5002 | Earth RGB-D scan and base motion, MG995 camera pan, text helpers for `GAP_*`, `THA_*`, `NANG_THAN`, `LEO_CAU_THANG`. The pneumatic firmware gate rejects the six block actions by default. |
-| ROS 2 BR runtime | `br_bringup` + `br_udp_bridge` | Versioned binary BR v1 over UDP 5005; telemetry/status on 5001/5002 | Motion, stop, camera and Sky servos, six individually addressable pneumatic valves, stepper climb, typed telemetry and ACK/fault routing. The valve gate remains disabled until the MOSFET and switch harness are commissioned. |
-
-Do not launch both command publishers together: both target the same STM32 and
-there is no cross-process command arbiter. The STM32 source-IP filter only
-checks that datagrams come from `192.168.10.2`; it does not distinguish which
-MiniPC process sent them. The bridge's ACK-gated enable policy applies only to
-the ROS path. A legacy `sendto()` success or `ACT_BUSY` means a datagram was
-sent/accepted, not that a cylinder moved. For pneumatic commands, require the
-later `ACT_DONE:<action>` after endpoint completion and confirm the firmware
-commissioning flag is intentionally enabled.
+`ros2 launch br_bringup bringup.launch.py` is for component diagnostics and
+development. Do not start another command publisher while the mission is
+running. The STM32 source-IP filter checks that packets come from
+`192.168.10.2`; it does not arbitrate processes. A packet ACK confirms command
+acceptance, not physical movement. Pneumatic commands remain locked until the
+MOSFET and limit-switch harness are commissioned.
 
 ## Full control chain
 
@@ -107,24 +104,23 @@ sequenceDiagram
   B->>M: versioned motion command (ACK pending)
   M->>M: UART Hoverboard output + local timeout
   M-->>B: ACK / telemetry / FAULT
-  T->>A: high-level GAP_* / THA_* action (integration pending)
-  A-->>T: ACT_BUSY, then limit-confirmed ACT_DONE or ACT_FAULT
+  T->>B: high-level GAP_* / THA_* task action
+  B->>M: versioned actuator request
+  M-->>B: ACK, then limit-confirmed ACT_DONE or ACT_FAULT
 ```
 
 Vision and localization must produce measurements with valid timestamps and
 calibration before the task manager may use distance or pose. Navigation arrival,
 block possession, placement, standing tower state and Mustika stability each
 need independent completion evidence. A packet ACK confirms command acceptance
-only. STM32 now exposes front/rear rack-limit actions and runs the HC-SR04
-descent sequence locally. ROS task-action routing, the MiniPC ascent sequence,
-and field validation of the timed descent advances remain to be integrated.
+only. STM32 exposes front/rear rack-limit actions and runs the HC-SR04 descent
+sequence locally. Timed motion and mechanism behavior still need field validation.
 
 ## Current implementation status
 
-- The repository contains two separate project trees: STM32CubeIDE firmware at
-  `/home/codientu/STM32CubeIDE/workspace_2.2.0/Robocon` and MiniPC code at
-  `/home/codientu/Robocon`. `Robocon.py` remains a separate legacy control path;
-  the new ROS 2 workspace does not silently replace it.
+- Firmware and MiniPC software are maintained as separate project trees. Set
+  `BR_STM32_PROJECT` when their default sibling-directory layout is not used.
+  `Robocon.py` is the full-mission entry point and orchestrates the ROS 2 runtime.
 - MiniPC BR ROS workspace currently has `br_interfaces`, `br_udp_bridge`,
   `br_task_manager` (four block handovers with Earth staging at L1/L2), `br_camera`, `br_vision`, `br_lidar`, `br_localization`,
   `br_slam`, `br_navigation`, `br_description`, and `br_bringup`. The EKF, SLAM,

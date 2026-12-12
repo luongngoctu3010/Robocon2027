@@ -4,7 +4,7 @@
 
 **Goal:** On startup, automatically pan the MG995 camera until YOLO locks `earth_red`, then steer and advance using Astra depth until 0.80 m from the block.
 
-**Architecture:** Keep wheel motion on the existing UDP 5005 8-byte protocol and add a separate fixed-size servo-angle command on UDP 5006. STM32 applies angle commands through TIM12_CH2/PB15; `/home/codientu/Robocon/Robocon.py` orchestrates scan, target lock, and low-speed approach using existing camera, detector, depth, and motion APIs.
+**Architecture:** Keep wheel motion on the existing UDP 5005 8-byte protocol and add a separate fixed-size servo-angle command on UDP 5006. STM32 applies angle commands through TIM12_CH2/PB15; MiniPC `Robocon.py` orchestrates scan, target lock, and low-speed approach using existing camera, detector, depth, and motion APIs.
 
 **Tech Stack:** STM32F767 HAL, lwIP UDP, Python 3, OpenCV, Ultralytics detector, OpenNI Astra depth.
 
@@ -46,7 +46,7 @@
 - [x] Set TIM12 prescaler to 107, period to 19999, initial pulse to 1500; at the 108 MHz APB1 timer clock this yields a 1 MHz counter and 20 ms PWM period. Keep the CubeMX `.ioc` values in sync so regenerating code preserves the setup.
 - [x] Implement `ServoManager_Init` and `ServoManager_SetAngle` using `htim12`, `TIM_CHANNEL_2`, and HAL compare/start APIs.
 - [x] Call `ServoManager_Init` from `RobotApp_Init` after peripheral initialization; servo remains at its last commanded position when no new packet arrives.
-- [x] Build firmware with `env PATH=/home/codientu/st/stm32cubeide_2.2.0/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.14.3.rel1.linux64_1.0.100.202602081740/tools/bin:/usr/bin:/bin make -C Debug all -j4` and resolve compile/link errors.
+- [x] Build firmware with the locally installed STM32CubeIDE ARM toolchain and resolve compile/link errors.
 
 ### Task 2: Add isolated UDP servo command
 
@@ -74,11 +74,11 @@
 ### Task 3: Implement autonomous scan and approach in Python
 
 **Files:**
-- Modify: `/home/codientu/Robocon/Robocon.py`
+- Modify: MiniPC project `Robocon.py`
 
 **Interfaces:**
 - Send servo frames to `192.168.10.1:5006`; continue sending wheel commands to `192.168.10.1:5005` with the existing packet format.
-- Reuse `BlockDetector`, `astra_frames`, and the existing wheel packet/status behavior from `/home/codientu/Robocon/br_robot/br_vision`; do not copy or modify detector/depth implementations.
+- Reuse `BlockDetector`, `astra_frames`, and the existing wheel packet/status behavior from `br_robot/br_vision`; do not copy or modify detector/depth implementations.
 
 - [x] Add a UDP servo sender for the four-byte frame, with optional `--dry-run` that sends neither wheel nor servo commands.
 - [x] Require a matching `SERVO_APPLIED:<angle>` status before counting frames at a new scan position; retry a missing acknowledgement up to three times, then stop safely. In dry-run, treat the local simulated angle as acknowledged.
@@ -87,14 +87,14 @@
 - [x] Convert the saved pan offset around 90° to bearing in robot coordinates, with one explicit `PAN_SIGN` setting for installation direction; require current depth for movement.
 - [x] Automatically use low-speed steering/forward control after lock; cap linear speed at 45 mm/s, reduce speed near the target, and command stop after three consecutive depth readings at or below 0.80 m.
 - [x] If the target is not locked, depth is missing/held, or frame freshness is lost after lock, command wheel stop and wait for reacquisition without resuming scan; Q/ESC and Ctrl+C send repeated stop packets.
-- [x] Run `python3 -m py_compile /home/codientu/Robocon/Robocon.py` and resolve syntax errors.
+- [x] Run `python3 -m py_compile Robocon.py` in the MiniPC project and resolve syntax errors.
 
 ### Task 4: Synchronize operator protocol and run instructions
 
 **Files:**
 - Modify: `MINIPC_PROTOCOL.md`
-- Modify: `/home/codientu/Robocon/Robocon.py` only if the usage text needs adjustment.
-- Modify: `/home/codientu/Robocon/br_robot/br_vision/run_robot.sh`
+- Modify: MiniPC project `Robocon.py` only if the usage text needs adjustment.
+- Modify: `br_robot/br_vision/run_robot.sh`
 
 - [x] Ensure startup usage states automatic scan and approach, wheel stop during search, automatic 0.80 m stop, and Q/ESC/Ctrl+C stop behavior.
 - [x] Keep the existing venv activation and depth helper build in `run_robot.sh`, but launch the root `Robocon.py` strategy so the standard launcher uses the new autonomous flow.

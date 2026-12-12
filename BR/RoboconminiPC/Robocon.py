@@ -27,7 +27,6 @@ sys.path.insert(0, str(VISION_DIR))
 import yaml
 
 from block_detector import BlockDetector
-from robot_vision_stm32 import DriveSender
 
 
 STM32_IP = "192.168.10.1"
@@ -54,22 +53,27 @@ MUSTIKA_HEIGHT_800MM_CONFIRMED = False
 BR_ROS_ROOT = ROOT / "ros2_ws"
 BR_WAYPOINTS = BR_ROS_ROOT / "src" / "br_navigation" / "config" / "waypoints.yaml"
 BR_NAV2_PARAMS = BR_ROS_ROOT / "src" / "br_navigation" / "config" / "nav2_params.yaml"
-STM32_ACTUATOR_HEADER = Path(
-    "/home/codientu/STM32CubeIDE/workspace_2.2.0/Robocon/Core/Inc/actuator.h"
-)
-STM32_PROTOCOL_SOURCE = Path(
-    "/home/codientu/STM32CubeIDE/workspace_2.2.0/Robocon/Core/Src/protocol.c"
-)
+STM32_PROJECT = Path(os.environ.get(
+    "BR_STM32_PROJECT",
+    ROOT.parent / "STM32CubeIDE" / "workspace_2.2.0" / "Robocon",
+)).expanduser().resolve()
+STM32_ACTUATOR_HEADER = STM32_PROJECT / "Core" / "Inc" / "actuator.h"
+STM32_PROTOCOL_SOURCE = STM32_PROJECT / "Core" / "Src" / "protocol.c"
 
-CMD_GAP_EARTH = b"GAP_EARTH"
-CMD_GAP_SKY = b"GAP_SKY"
-CMD_GAP_MUSTIKA = b"GAP_MUSTIKA"
-CMD_THA_EARTH = b"THA_EARTH"
-CMD_THA_SKY = b"THA_SKY"
-CMD_THA_MUSTIKA = b"THA_MUSTIKA"
-CMD_NANG_THAN = b"NANG_THAN"
-CMD_LEO_CAU_THANG = b"LEO_CAU_THANG"
-CMD_XUONG = b"XUONG"
+
+def resolve_openni_lib_dir(value: str | Path | None = None) -> Path | None:
+    """Resolve BR_OPENNI2_PATH whether it names an SDK root or its runtime dir."""
+    raw = value or os.environ.get("BR_OPENNI2_PATH") or os.environ.get("BR_SDK")
+    if not raw:
+        return None
+    root = Path(raw).expanduser()
+    for candidate in (root, root / "libs", root / "sdk" / "libs"):
+        driver = candidate / "OpenNI2" / "Drivers"
+        if ((candidate / "libOpenNI2.so").is_file() and
+                (driver / "liborbbec.so").is_file() and
+                (driver / "orbbec.ini").is_file()):
+            return candidate.resolve()
+    return None
 
 # ============================================================================
 # KE HOACH CHIEN THUAT DE DOC/IN RA
@@ -150,56 +154,6 @@ def validate_strategy_plan() -> list[str]:
         if not isinstance(command, str) or not command.startswith(("NAV2:", "STM32:", "WAIT:")):
             errors.append(f"Buoc {index}: lenh phai bat dau NAV2:, STM32: hoac WAIT:")
     return errors
-
-
-def send_stm32_command(
-    drive: DriveSender,
-    command: bytes,
-    stm32_ip: str = STM32_IP,
-    motion_port: int = MOTION_PORT,
-) -> bool:
-    """Gui lenh chuoi ky tu toi STM32 qua UDP port dieu khien."""
-    return drive.send_raw(command, (stm32_ip, motion_port))
-
-
-def gap_earth(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh gap earth sang STM32."""
-    return send_stm32_command(drive, CMD_GAP_EARTH, stm32_ip, motion_port)
-
-
-def gap_sky(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh gap sky sang STM32."""
-    return send_stm32_command(drive, CMD_GAP_SKY, stm32_ip, motion_port)
-
-
-def gap_mustika(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh gap mustika sang STM32."""
-    return send_stm32_command(drive, CMD_GAP_MUSTIKA, stm32_ip, motion_port)
-
-
-def tha_earth(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh tha earth sang STM32."""
-    return send_stm32_command(drive, CMD_THA_EARTH, stm32_ip, motion_port)
-
-
-def tha_sky(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh tha sky sang STM32."""
-    return send_stm32_command(drive, CMD_THA_SKY, stm32_ip, motion_port)
-
-
-def tha_mustika(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh tha mustika sang STM32."""
-    return send_stm32_command(drive, CMD_THA_MUSTIKA, stm32_ip, motion_port)
-
-
-def nang_than(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh nang than (khong bat HC-SR04) sang STM32."""
-    return send_stm32_command(drive, CMD_NANG_THAN, stm32_ip, motion_port)
-
-
-def leo_cau_thang(drive: DriveSender, stm32_ip: str = STM32_IP, motion_port: int = MOTION_PORT) -> bool:
-    """Gui lenh leo cau thang (stepper + HC-SR04) sang STM32."""
-    return send_stm32_command(drive, CMD_LEO_CAU_THANG, stm32_ip, motion_port)
 
 
 def parse_args(argv=None):
@@ -374,6 +328,16 @@ def full_strategy_blockers(detector: MultiModelDetector | None = None) -> list[s
             blockers.append("Firmware dang danh dau XUONG la UNSUPPORTED; chua the chay chu trinh xuong tang")
     if not ASSET_REGISTRY.is_file():
         blockers.append(f"Thieu registry model: {ASSET_REGISTRY}")
+    if not STM32_ACTUATOR_HEADER.is_file() or not STM32_PROTOCOL_SOURCE.is_file():
+        blockers.append(
+            "Khong tim thay source STM32; dat BR_STM32_PROJECT den thu muc project firmware "
+            "(hien tai: " + str(STM32_PROJECT) + ")")
+    if resolve_openni_lib_dir() is None:
+        blockers.append("Thieu OpenNI2 Orbbec runtime; dat BR_OPENNI2_PATH den SDK Orbbec")
+    depth_dump = VISION_DIR / "depth_dump"
+    if not depth_dump.is_file() or not os.access(depth_dump, os.X_OK):
+        blockers.append(
+            "Thieu depth_dump; chay br_robot/br_vision/build_depth_dump.sh voi SDK Orbbec")
     return blockers
 
 
@@ -958,7 +922,14 @@ def _start_bringup() -> subprocess.Popen | None:
                "enable_lidar_monitor:=true", "enable_localization:=true",
                "enable_navigation:=true", "enable_slam:=false"]
     try:
-        return subprocess.Popen(command, cwd=ROOT)
+        env = os.environ.copy()
+        env["BR_VISION_DIR"] = str(VISION_DIR)
+        env["BR_VISION_CONFIG"] = str(CAMERA_CONFIG)
+        env["BR_DEPTH_DUMP"] = str(VISION_DIR / "depth_dump")
+        openni_lib_dir = resolve_openni_lib_dir()
+        if openni_lib_dir is not None:
+            env["BR_OPENNI2_PATH"] = str(openni_lib_dir)
+        return subprocess.Popen(command, cwd=ROOT, env=env)
     except OSError as exc:
         raise RuntimeError("khong khoi dong duoc ROS bringup; hay source ROS 2 va ros2_ws/install truoc: " + str(exc)) from exc
 
@@ -981,7 +952,10 @@ def main(argv=None) -> int:
             print(" -", blocker)
         return 2
     try:
-        detector = MultiModelDetector(Path(args.config).resolve(), VISION_ASSETS)
+        config_path = Path(args.config).expanduser()
+        if not config_path.is_absolute():
+            config_path = ROOT / config_path
+        detector = MultiModelDetector(config_path.resolve(), VISION_ASSETS)
     except Exception as exc:
         print("[PREFLIGHT BLOCKED] Model checkpoint khong hop le:", exc)
         return 2

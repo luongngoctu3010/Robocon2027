@@ -1,14 +1,14 @@
 # BR Robocon 2027 — repository audit
 
-Audit date: 2026-12-12. This report describes the files and tools found during
-the initial audit; it does not claim that firmware has been tested on a robot.
+Audit date: 2026-12-12. The initial inventory below is historical; some
+statements are superseded by the correction record at the end. It does not
+claim firmware has been tested on a robot.
 
 ## Repository and host
 
 The architecture and two-project responsibility split are recorded in
-`Documentation/BR_ARCHITECTURE.md`. The open workspace is the STM32CubeIDE firmware project at
-`/home/codientu/STM32CubeIDE/workspace_2.2.0/Robocon`. The MiniPC sources are
-at `/home/codientu/Robocon` and are a separate tree. The `.git` entry in the
+`Documentation/BR_ARCHITECTURE.md`. The open workspace is the STM32CubeIDE
+firmware project. MiniPC sources are in a sibling project tree. The `.git` entry in the
 open workspace is not a usable Git repository, so status/history/commit review
 is unavailable here.
 
@@ -19,10 +19,11 @@ description, navigation and SLAM packages and their virtual environment were
 removed. `delivery_robot/src` retains only the legacy BR vision helper sources
 and the `delivery_robot_controller` / `sllidar_ros2` ROS packages still
 referenced by older BR launch files. The dedicated BR ROS 2 workspace is
-`/home/codientu/Robocon/ros2_ws`. The legacy BR entry point `Robocon.py`
-directly runs camera detection and UDP control; it is not a ROS 2 node.
+`ros2_ws` inside the MiniPC project. MiniPC `Robocon.py` is the single match
+entry point; it coordinates mission actions through ROS 2 Task Manager,
+navigation and the UDP bridge. Camera scripts are compatibility wrappers.
 
-STM32CubeIDE's bundled GNU Arm toolchain was found under `/home/codientu/st`.
+STM32CubeIDE's bundled GNU Arm toolchain was found in a machine-local install.
 The existing `Debug` target builds when that toolchain directory is added to
 `PATH`. A baseline build completed: text 99,832 bytes, data 440 bytes, BSS
 34,968 bytes. This only verifies the current source build, not the requested
@@ -46,7 +47,7 @@ new modules or hardware behavior.
 
 ## Existing MiniPC software
 
-`/home/codientu/Robocon/Robocon.py` runs Astra RGB-D vision, scans/tracks
+The MiniPC `Robocon.py` coordinates Astra RGB-D vision, scans/tracks
 `earth_red`, corrects the camera pan servo, and sends motion packets to STM32.
 It contains text action helpers, but it is not connected to the ROS 2 navigation
 stack. The repository has ROS 2 delivery/navigation/LiDAR packages, including
@@ -151,8 +152,8 @@ The supplied 105-row workbook has 60 INPUT, 42 OUTPUT and 3 BIDIRECTIONAL rows, 
   CubeIDE bundled GNU Arm compiler directory to `PATH`.
 - Environment discovery after cleanup: only the retained controller and
   SLLidar support packages are available under
-  `/home/codientu/Robocon/delivery_robot/src`; the BR-specific runtime is
-  built from `/home/codientu/Robocon/ros2_ws/src`.
+  `delivery_robot/src`; the BR-specific runtime is built from `ros2_ws/src` in
+  the MiniPC project.
 - `br_udp_bridge` protocol tests: 13 passed, including the 49-byte telemetry
   golden vector, invalid flags/masks, and nulling invalid sensor fields. The
   ROS node imports with the ROS environment and package source path active.
@@ -211,3 +212,24 @@ packages into a temporary build directory. `Robocon.py --dry-run` now prints
 the full fail-closed blockers: four model classes absent, RGB-D calibration
 unconfirmed, seven field waypoints empty, four Nav2 commissioning gates false,
 mission executor absent, and pneumatic firmware gate disabled.
+
+## Correction record (2026-12-12)
+
+- Host regression defects fixed: pin audit now matches CubeMX source (70
+  allocated pins; 35 legacy entries explicitly unassigned); actuator FSM test
+  models configured switch polarity and checks grip/lift sequence.
+- The current MiniPC full mission executor and multi-model loader are present.
+  The old `--dry-run` blocker list above is stale; use
+  `python3 Robocon.py --preflight-only` for current blockers.
+- `python3 Robocon.py` is the single match entry point. ROS bringup is for
+  development/diagnostics; wrapper scripts call the same entry point.
+- Runtime paths use project-relative defaults and environment variables
+  (`BR_STM32_PROJECT`, `BR_OPENNI2_PATH`/`BR_SDK`, `BR_DEPTH_DUMP`,
+  `BR_VISION_DIR`, `BR_VISION_CONFIG`) instead of personal home directories.
+- Remaining blockers need real assets or hardware: five vision checkpoints,
+  measured waypoints/Nav2 calibration, RGB-D/TF, LiDAR driver, wheel/IMU
+  calibration, physical valves/limits/E-stop, servo and motor commissioning.
+  The pneumatic firmware gate intentionally stays disabled.
+- Host tests and ROS 2 build/test instructions are in each project's README;
+  separate GitHub Actions workflows run firmware host tests and ROS 2 CI. A
+  redistribution license has not been selected.

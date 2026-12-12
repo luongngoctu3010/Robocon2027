@@ -4,11 +4,11 @@ This workspace contains the dedicated BR ROS 2 runtime. It is separate from the 
 
 ## Single-command BR strategy entry point
 
-From `/home/codientu/Robocon`, edit the `STRATEGY` dictionary at the top of `Robocon.py`; run `python3 Robocon.py --show-strategy` to review it without camera or network access. `python3 Robocon.py` runs `--mode full` and performs a fail-closed preflight and will not start base motion until the full class set, calibrated RGB-D geometry, measured map-frame waypoints, Nav2 config, a multi-model perception/runtime action dispatcher, and commissioned STM32 valve outputs are present. The official Appendix gives field dimensions; it does not define this robot's SLAM origin or measured route poses.
+From the repository root, edit the `STRATEGY` list at the top of `Robocon.py`; run `python3 Robocon.py --show-strategy` to review it without camera or network access. `python3 Robocon.py` is the only supported full-match entry point. It performs a fail-closed preflight, then uses the ROS 2 task manager, navigation action client and UDP bridge. It will not start a full match until required model checkpoints, calibrated RGB-D geometry, measured map-frame waypoints, commissioned Nav2 configuration, and commissioned STM32 valve outputs are present. The official Appendix gives field dimensions; it does not define this robot's SLAM origin or measured route poses.
 
-Offline configuration check: `python3 Robocon.py --preflight-only`. The currently implemented vision-only bench run is explicit: `python3 Robocon.py --mode earth-approach`. It only scans for `earth_red` and approaches to 0.40 m; it does not perform the four-batch mission. The checked-in checkpoint is Earth-only and `calibration.confirmed` remains false, so the full preflight correctly stops today.
+Offline configuration check: `python3 Robocon.py --preflight-only`. `br_robot/br_vision/run_robot.sh` and `run_astra.sh` are compatibility wrappers that call the same entry point. ROS launch files are for isolated development/diagnostics, not a second match controller. Checkpoint paths are repository-relative; set `BR_STM32_PROJECT`, `BR_OPENNI2_PATH` (or `BR_SDK`), and optionally `BR_VISION_DIR` when dependencies are installed elsewhere. The checked-in checkpoint is Earth-only and calibration/waypoints remain uncommissioned, so the full preflight correctly stops today.
 
-Build the STM32 CubeIDE project and flash `STM32CubeIDE/workspace_2.2.0/Robocon/Debug/Robocon.elf`; `main.c` is source and cannot be flashed by itself. Firmware initialization is in `main.c`, while UDP actuator protocol handling is in `robot_app.c` and `actuator.c`.
+Build the STM32 CubeIDE project and flash its generated `Debug/Robocon.elf`; `main.c` is source and cannot be flashed by itself. Firmware initialization is in `main.c`, while UDP actuator protocol handling is in `robot_app.c` and `actuator.c`.
 
 ## Current packages
 
@@ -32,11 +32,14 @@ Build the STM32 CubeIDE project and flash `STM32CubeIDE/workspace_2.2.0/Robocon/
 
 ```sh
 source /opt/ros/lyrical/setup.bash
+cd ros2_ws
+rosdep install --from-paths src --ignore-src -r -y
 colcon build --base-paths src
 colcon test --base-paths src
+colcon test-result --verbose
 ```
 
-All eleven packages build; generated interfaces and runtime nodes import. `colcon test` passes 53 tests: 17 bridge protocol/ROS conversion/actuator routing/safety-latch, 12 mission FSM/topic integration (including STM32 fault to emergency-stop routing), 3 camera framing, 6 vision contracts, 5 LiDAR scan validation tests, 2 localization config/launch tests, 5 navigation contract/launch/action integration tests, 1 description launch test, 1 SLAM launch contract test, and 1 bringup launch contract test. ROS topic smoke tests forwarded valid synthetic scans, rejected scans with no usable ranges, and reported `STALE_SCAN` before the first message. These checks do not establish RGB camera, YOLO inference, physical YDLIDAR, network, motor, actuator or field performance.
+All eleven packages build. The current `colcon test` suite covers bridge protocol and actuator routing, mission FSM/topic integration, camera framing, vision contracts, LiDAR validation, localization/SLAM/navigation/bringup launch contracts and Nav2 action integration. ROS topic smoke checks forward valid synthetic scans and reject unusable or stale scans. Host checks do not establish RGB camera, YOLO inference, physical YDLIDAR, network, motor, actuator or field performance.
 
 ## Remaining model and integration work
 

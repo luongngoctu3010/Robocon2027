@@ -27,7 +27,10 @@ class BringupLaunchTest(unittest.TestCase):
         self.assertEqual(args["enable_navigation"][0].perform(context), "false")
         self.assertEqual(args["enable_robot_description"][0].perform(context), "false")
         self.assertEqual(len(includes), 4)
-        self.assertNotIn("openni_path", args)
+        self.assertIn("openni_path", args)
+        self.assertIn("depth_dump", args)
+        self.assertIn("vision_module_path", args)
+        self.assertIn("detector_config", args)
 
 
 if __name__ == "__main__":

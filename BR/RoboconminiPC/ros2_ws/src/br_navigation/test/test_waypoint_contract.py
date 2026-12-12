@@ -26,7 +26,8 @@ class WaypointContractTest(unittest.TestCase):
         self.assertEqual(resolve_waypoint_action("navigate_l2_central_pillar"),
                          ("central_pillar", "ARRIVED_CENTRAL_PILLAR"))
         self.assertEqual(resolve_waypoint_action(
-            "navigate_transfer_and_wait_for_tr_handover"), ("transfer", None))
+            "navigate_transfer_and_wait_for_tr_handover"),
+            ("transfer", "ARRIVED_TRANSFER"))
         self.assertIsNone(resolve_waypoint_action("place_mustika"))
 
     def test_pose_requires_three_finite_coordinates(self):

@@ -79,21 +79,22 @@ Hiện các waypoint trên đang để trống. Bản đồ sân thi đấu khô
 
 ## 8. Nối mission MiniPC với ROS 2 và STM32
 
-- [ ] Chọn một luồng mission làm nguồn điều phối duy nhất: `Robocon.py` điều khiển trực tiếp UDP hoặc ROS 2 task manager/UDP bridge.
+- [x] Chọn một luồng mission duy nhất: `python3 Robocon.py` điều phối chiến thuật qua ROS 2 Task Manager/Nav2 và UDP bridge. Script camera chỉ là wrapper; `ros2 launch br_bringup` chỉ dùng phát triển/chẩn đoán.
 - [ ] Đồng bộ giao thức lệnh, ACK, fault và timeout trên MiniPC với firmware STM32.
 - [ ] Nối action gắp/thả/nâng/hạ và cầu thang với phản hồi hoàn tất vật lý; ACK nhận gói không chứng minh cơ cấu đã chuyển động.
 - [ ] Nối feedback xác nhận đặt Earth/Sky, xác nhận Tower 1/2 và xác nhận Mustika vào trụ trung tâm.
 - [ ] Nối nguồn sự kiện khởi động mission và kiểm tra tự chạy sau self-check như cấu hình.
 - [ ] Kiểm tra IP MiniPC/STM32, UDP control port 5005, servo port 5006, status port 5002 và đường trả ACK.
-- [ ] Cập nhật tài liệu trạng thái nếu dispatcher/feedback được triển khai; README ROS hiện ghi actuator action chưa nối vào executor ROS.
+- [x] Executor mission, multi-model loader và các đường action/feedback phần mềm đã có. Nghiệm thu chuyển động, van, cảm biến và địa điểm vẫn còn chờ commissioning phần cứng.
 
 ## 9. Build lại sau khi dọn file sinh tự động
 
-Thư mục `ros2_ws/install` và STM32 `Debug` đã được xóa để chuẩn bị đưa source lên GitHub. Trước khi chạy hoặc nạp firmware, tạo lại build:
+Tạo lại build ROS 2 từ thư mục gốc checkout:
 
 ```bash
-cd /home/codientu/Robocon/ros2_ws
+cd <miniPC-project>/ros2_ws
 source /opt/ros/lyrical/setup.bash
+export ROS_HOME=/tmp/br-ros-home
 colcon build --base-paths src
 source install/setup.bash
 ```
@@ -101,7 +102,7 @@ source install/setup.bash
 Build STM32 trong STM32CubeIDE hoặc từ Makefile với toolchain ARM đã cài. Sau đó kiểm tra offline:
 
 ```bash
-cd /home/codientu/Robocon
+cd <miniPC-project>
 python3 Robocon.py --preflight-only
 ```
 

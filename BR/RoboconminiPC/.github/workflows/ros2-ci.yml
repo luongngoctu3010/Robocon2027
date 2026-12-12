@@ -1,0 +1,39 @@
+name: ROS 2 Lyrical CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ros2:
+    runs-on: ubuntu-latest
+    container: ubuntu:resolute
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ros-tooling/setup-ros@v0.7
+        with:
+          required-ros-distributions: lyrical
+      - name: Install package dependencies
+        shell: bash
+        run: |
+          source /opt/ros/lyrical/setup.bash
+          cd ros2_ws
+          rosdep update
+          rosdep install --from-paths src --ignore-src -r -y
+      - name: Build and test ROS workspace
+        shell: bash
+        run: |
+          export ROS_HOME=/tmp/br-ros-home
+          source /opt/ros/lyrical/setup.bash
+          cd ros2_ws
+          colcon build --base-paths src
+          colcon test --base-paths src
+          colcon test-result --verbose
+      - name: Check Python and shell syntax
+        shell: bash
+        run: |
+          export PYTHONPYCACHEPREFIX=/tmp/br-pycache
+          python3 -m compileall -q Robocon.py br_robot/br_vision ros2_ws/src
+          bash -n br_robot/br_vision/run_robot.sh br_robot/br_vision/run_astra.sh \
+            br_robot/br_vision/build_depth_dump.sh br_vision_v3/br_vision/run_astra.sh \
+            br_vision_v3/br_vision/build_depth_dump.sh

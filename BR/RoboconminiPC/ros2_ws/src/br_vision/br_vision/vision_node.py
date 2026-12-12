@@ -1,6 +1,7 @@
 """Synchronized ROS 2 RGB-D frontend to the existing BR block detector."""
 import importlib
 import json
+import os
 import sys
 
 import cv2
@@ -21,12 +22,16 @@ class BrVisionNode(Node):
         super().__init__("br_vision")
         self.declare_parameter("color_topic", "/camera/color/image_raw")
         self.declare_parameter("depth_topic", "/camera/depth/image_raw")
-        self.declare_parameter("detector_module_path", "/home/codientu/Robocon/br_robot/br_vision")
-        self.declare_parameter("detector_config", "/home/codientu/Robocon/br_robot/br_vision/config.yaml")
+        self.declare_parameter("detector_module_path", os.environ.get("BR_VISION_DIR", ""))
+        self.declare_parameter("detector_config", os.environ.get("BR_VISION_CONFIG", ""))
         self.declare_parameter("sync_slop_sec", 0.08)
         self.declare_parameter("depth_scale_16u_to_m", 0.001)
         module_path = str(self.get_parameter("detector_module_path").value)
         config_path = str(self.get_parameter("detector_config").value)
+        if not module_path or not config_path:
+            raise RuntimeError(
+                "BR vision paths are unset; start with python3 Robocon.py or set "
+                "BR_VISION_DIR and BR_VISION_CONFIG before ROS bringup")
         if module_path not in sys.path:
             sys.path.insert(0, module_path)
         detector_module = importlib.import_module("block_detector")

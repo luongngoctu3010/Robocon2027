@@ -1,0 +1,19 @@
+name: Firmware host checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host compiler
+        run: sudo apt-get update && sudo apt-get install -y build-essential python3
+      - name: Run firmware host tests
+        run: |
+          for test in Tests/run_*test.sh; do
+            bash "$test"
+          done
+          python3 -m py_compile Tests/check_pin_map_sources.py

@@ -1,4 +1,4 @@
-# Vision asset registry only. The editable match strategy lives in /home/codientu/Robocon/Robocon.py.
+# Vision asset registry only. The editable match strategy lives in ../../Robocon.py.
 # ZIP files are training datasets; runtime requires a trained .pt checkpoint.
 vision_assets:
   earth_red:
