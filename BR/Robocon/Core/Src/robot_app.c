@@ -14,9 +14,10 @@
 #include <string.h>
 
 #define MOTION_TIMEOUT_MS       300U
-#define ENCODER_STALL_TIMEOUT_MS 400U
-#define ENCODER_WATCH_MIN_VX_MM_S 60
-#define ENCODER_WATCH_MIN_WZ_MRAD_S 200
+#define BRIDGE_CONTROL_TIMEOUT_MS 350U
+#define ENCODER_STALL_TIMEOUT_MS 1000U
+#define ENCODER_WATCH_MIN_VX_MM_S 250
+#define ENCODER_WATCH_MIN_WZ_MRAD_S 700
 #define TELEMETRY_PERIOD_MS      20U
 #define HEARTBEAT_PERIOD_MS     500U
 #define ALERT_BEEP_MS           120U
@@ -52,6 +53,7 @@ static uint8_t deferred_actuator_tail;
 static uint8_t deferred_actuator_count;
 
 static uint32_t last_motion_tick;
+static uint32_t last_bridge_control_tick;
 static uint32_t next_telemetry_tick;
 static uint32_t next_heartbeat_tick;
 static uint32_t beep_end_tick;
@@ -179,6 +181,25 @@ static void EncoderWatch_Task(uint32_t now)
                                     v1_last_sequence, now);
             return;
         }
+    }
+}
+
+static void BridgeControlWatchdog_Task(uint32_t now)
+{
+    uint8_t local_action_active = (uint8_t)(
+        (Stepper_IsMotionActive() != 0U) ||
+        (stepper_auto_drive_active != 0U) ||
+        (Actuator_IsBusy() != 0U));
+    if ((local_action_active != 0U) &&
+        ((uint32_t)(now - last_bridge_control_tick) >=
+         BRIDGE_CONTROL_TIMEOUT_MS))
+    {
+        SendMotionStop("FAULT:BRIDGE_CONTROL_TIMEOUT");
+        (void)IO_Write(IO_FAULT_LED, GPIO_PIN_SET);
+        SignalAlert();
+        UDP_Manager_SendV1Fault(ROBOT_V1_FAULT_BRIDGE_TIMEOUT,
+                                ROBOT_V1_FAULT_SOURCE_LINK,
+                                v1_last_sequence, now);
     }
 }
 
@@ -486,6 +507,7 @@ void RobotApp_Init(void)
     BNO08x_Init();
 
     last_motion_tick = HAL_GetTick();
+    last_bridge_control_tick = last_motion_tick;
     next_telemetry_tick = last_motion_tick;
     next_heartbeat_tick = last_motion_tick;
     (void)IO_Write(IO_STATUS_LED1, GPIO_PIN_RESET);
@@ -717,6 +739,26 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
             if ((encoder_fault_latched != 0U) &&
                 ((command.vx_mm_s != 0) || (command.wz_mrad_s != 0)))
                 return ROBOT_V1_ACK_SAFETY_STOP;
+            /* The bridge's regular zero setpoint is a keepalive. During the
+             * local stair advance it must not overwrite the 40 ms UART drive. */
+            if ((command.vx_mm_s == 0) && (command.wz_mrad_s == 0) &&
+                (stepper_auto_drive_active != 0U))
+            {
+                last_bridge_control_tick = HAL_GetTick();
+                return ROBOT_V1_ACK_OK;
+            }
+            if ((command.vx_mm_s == 0) && (command.wz_mrad_s == 0))
+            {
+                if (UART_Manager_SendMotion(0, 0) != HAL_OK)
+                    return ROBOT_V1_ACK_INTERNAL_ERROR;
+                ResetYawRatePid();
+                motion_active = 0U;
+                encoder_watch_active = 0U;
+                watchdog_stopped = 1U;
+                last_motion_tick = HAL_GetTick();
+                last_bridge_control_tick = last_motion_tick;
+                return ROBOT_V1_ACK_OK;
+            }
             if ((EarthStack_IsActive() != 0U) &&
                 ((command.vx_mm_s != 0) || (command.wz_mrad_s != 0)))
             {
@@ -852,6 +894,7 @@ static void ProcessProtocolV1Control(const ControlQueueItem *item)
      * Never move the sequence watermark backwards for a delayed STOP. */
     if (packet.command_id == ROBOT_V1_CMD_STOP)
     {
+        last_bridge_control_tick = HAL_GetTick();
         result = ExecuteV1Command(&packet);
         if ((sequence_result == ROBOT_V1_SEQUENCE_NEW) ||
             (v1_sequence_initialized == 0U))
@@ -871,6 +914,7 @@ static void ProcessProtocolV1Control(const ControlQueueItem *item)
 
     if (sequence_result == ROBOT_V1_SEQUENCE_DUPLICATE)
     {
+        last_bridge_control_tick = HAL_GetTick();
         result = ROBOT_V1_ACK_BAD_STATE;
         for (i = 0U; i < V1_ACK_CACHE_DEPTH; ++i)
         {
@@ -904,6 +948,8 @@ static void ProcessProtocolV1Control(const ControlQueueItem *item)
                               ROBOT_V1_ACK_BAD_STATE, HAL_GetTick());
         return;
     }
+
+    last_bridge_control_tick = HAL_GetTick();
 
     /* A lost UDP datagram is not a firmware fault. Serialize direct valve
      * commands so button taps during an active cylinder stroke are retained. */
@@ -1114,6 +1160,7 @@ void RobotApp_Task(void)
     EarthStack_Service();
     ServiceStepperAutoDrive(now);
     Actuator_Task();
+    BridgeControlWatchdog_Task(HAL_GetTick());
     ServiceDeferredActuator();
     {
         const char *actuator_status = Actuator_TakeStatus();

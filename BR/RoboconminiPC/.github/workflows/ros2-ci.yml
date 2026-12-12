@@ -17,7 +17,9 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/lyrical/setup.bash
-          if [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
           elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE"
@@ -33,7 +35,9 @@ jobs:
         run: |
           export ROS_HOME=/tmp/br-ros-home
           source /opt/ros/lyrical/setup.bash
-          if [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
           elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE"
@@ -49,7 +53,9 @@ jobs:
         shell: bash
         run: |
           export PYTHONPYCACHEPREFIX=/tmp/br-pycache
-          if [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
           elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE"

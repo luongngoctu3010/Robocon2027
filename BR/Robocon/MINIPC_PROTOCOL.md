@@ -61,8 +61,10 @@ each stepper to be at one of its end switches. On three fresh HC-SR04 samples
 above 35 cm, STM32 raises front motor 1 to its upper switch, advances the robot
 at the command level calibrated for 60 mm/s for 2 seconds, raises rear motor 2
 to its upper switch, then reverses both steppers together until both lower
-switches activate. The robot stops after the two-second advance; the local UART
-refresh keeps the MiniPC watchdog from interrupting that interval. Status is
+switches activate. The robot stops after the two-second advance; bridge zero
+setpoints are treated as keepalives and do not overwrite its local UART drive.
+If no valid MiniPC control packet arrives for 350 ms during any active stair or
+actuator operation, STM32 aborts the local sequence and reports a link fault. Status is
 `ACT_BUSY:XUONG`, `ACT_STEP:XUONG_FRONT_TOP`,
 `ACT_STEP:XUONG_REAR_TOP`, then `ACT_DONE:XUONG`; endpoint or UART failure
 reports `ACT_FAULT:*`. `GAP_EARTH`, `GAP_SKY`, `GAP_MUSTIKA`, `THA_EARTH`,
@@ -98,7 +100,9 @@ sequence before reporting done. HC-SR04 is disabled throughout that climb and
 re-enabled after it completes; it is also disabled throughout `NANG_THAN` and
 `HA_THAN`. During a stepper stroke or local stair sequence, nonzero MiniPC
 velocity packets are rejected; only the local stair sequencer can command its
-timed advances.
+timed advances. A zero `MOTION` packet bypasses the yaw-rate PID. During the
+local timed advance, it does not emit a UART command, preserving the local
+forward setpoint.
 The step pulse timer is TIM6; TIM2/TIM3/TIM4/TIM8 stay assigned to encoders.
 
 Cylinder and lift limit inputs are configured as pull-ups and assume
@@ -107,9 +111,12 @@ endpoint. Stepper limit changes are debounced for 20 ms before they stop a
 motor. Stepper direction, TB6600 enable polarity, and the 60 mm/s timed-drive
 calibration must match the actual motor wiring and measured speed.
 
-Outside the local HC-SR04 descent sequence, if no nonzero velocity datagram
-arrives for 300 ms, the firmware sends zero commands to both hoverboards. A
-`STOP` also disarms a pending HC-SR04 descent trigger.
+Outside local stair control, if no nonzero velocity datagram arrives for 300
+ms, the firmware sends zero commands to both hoverboards. Independently, any
+active stepper or pneumatic routine is aborted if no valid Protocol v1 control
+packet arrives for 350 ms. The bridge ACK heartbeat timeout defaults to 350 ms;
+its sequence counter synchronizes from STM32 accepted-sequence telemetry after
+a bridge restart. A `STOP` also disarms a pending HC-SR04 descent trigger.
 
 ## Sky orientation servo over Protocol v1
 

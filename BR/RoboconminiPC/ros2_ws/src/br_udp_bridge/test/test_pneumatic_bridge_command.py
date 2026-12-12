@@ -21,6 +21,9 @@ class FakeLogger:
     def error(self, _message):
         pass
 
+    def info(self, _message):
+        pass
+
 
 class FakeBridge:
     on_pneumatic_command = UdpBridgeNode.on_pneumatic_command
@@ -29,12 +32,15 @@ class FakeBridge:
     on_mission_state = UdpBridgeNode.on_mission_state
     _maybe_clear_mission_stop = UdpBridgeNode._maybe_clear_mission_stop
     on_timer = UdpBridgeNode.on_timer
+    _sync_sequence_from_telemetry = UdpBridgeNode._sync_sequence_from_telemetry
 
     def __init__(self, *, enabled=True, fresh_ack=True):
         self.enabled = enabled
         self.ack_seen = fresh_ack
         self.link_fault_latched = False
         self.last_successful_ack_time = time.monotonic() if fresh_ack else 0.0
+        self.last_ack_time = self.last_successful_ack_time
+        self.link_start_time = time.monotonic()
         self.ack_timeout = 0.1
         self.sequence = 0xFFFF
         self.pending_acks = AckWindow(capacity=4)
@@ -52,6 +58,8 @@ class FakeBridge:
         self.logger = FakeLogger()
         self.period = 0.02
         self.command_timeout = 0.3
+        self.link_timeout = 0.35
+        self.sequence_synced = True
         self.drained = 0
 
     def get_logger(self):
@@ -62,6 +70,9 @@ class FakeBridge:
 
     def _latch_link_fault(self, code, detail):
         self.faults.append((code, detail))
+        self.link_fault_latched = True
+        self.enabled = False
+        self.ack_seen = False
 
     def _drain(self):
         self.drained += 1
@@ -87,6 +98,45 @@ class PneumaticBridgeCommandTest(unittest.TestCase):
 
         packet = decode(bridge.tx.sent[-1][0])
         self.assertEqual(packet.command_id, CommandId.STOP)
+
+    def test_ack_silence_latches_link_fault_and_disarms_motion(self):
+        bridge = FakeBridge()
+        bridge.last_ack_time = time.monotonic() - 1.0
+
+        UdpBridgeNode.on_timer(bridge)
+
+        self.assertTrue(bridge.link_fault_latched)
+        self.assertFalse(bridge.enabled)
+        self.assertEqual(bridge.faults[0][0], "ACK_HEARTBEAT_TIMEOUT")
+
+    def test_no_ack_after_startup_timeout_latches_link_fault(self):
+        bridge = FakeBridge(fresh_ack=False)
+        bridge.link_start_time = time.monotonic() - 1.0
+
+        UdpBridgeNode.on_timer(bridge)
+
+        self.assertTrue(bridge.link_fault_latched)
+        self.assertEqual(bridge.faults[0][0], "ACK_HEARTBEAT_TIMEOUT")
+
+    def test_sequence_resumes_after_bridge_restart_from_stm32_telemetry(self):
+        bridge = FakeBridge()
+        bridge.sequence_synced = False
+        UdpBridgeNode._sync_sequence_from_telemetry(
+            bridge, {"accepted_command_seq": 0xFFFE})
+        self.assertTrue(bridge.sequence_synced)
+        self.assertEqual(bridge.sequence, 0xFFFF)
+
+    def test_unsynchronized_bridge_only_sends_sequence_reset_stop(self):
+        bridge = FakeBridge()
+        bridge.sequence_synced = False
+
+        UdpBridgeNode.on_timer(bridge)
+
+        packet = decode(bridge.tx.sent[-1][0])
+        self.assertEqual(packet.command_id, CommandId.STOP)
+        self.assertEqual(packet.sequence, 0)
+        self.assertFalse(bridge.sequence_synced)
+        self.assertEqual(bridge.sequence, 0xFFFF)
 
     def test_armed_bridge_sends_generic_channel_and_tracks_ack_sequence(self):
         bridge = FakeBridge()

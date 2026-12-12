@@ -13,7 +13,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential python3
       - name: Run firmware host tests
         run: |
-          for test in Tests/run_*test.sh; do
+          if [[ -d "$GITHUB_WORKSPACE/BR/Robocon/Tests" ]]; then
+            FIRMWARE_ROOT="$GITHUB_WORKSPACE/BR/Robocon"
+          elif [[ -d "$GITHUB_WORKSPACE/Tests" ]]; then
+            FIRMWARE_ROOT="$GITHUB_WORKSPACE"
+          else
+            echo "Cannot locate BR/Robocon/Tests from checkout root" >&2
+            exit 1
+          fi
+          for test in "$FIRMWARE_ROOT"/Tests/run_*test.sh; do
             bash "$test"
           done
-          python3 -m py_compile Tests/check_pin_map_sources.py
+          python3 -m py_compile "$FIRMWARE_ROOT/Tests/check_pin_map_sources.py"

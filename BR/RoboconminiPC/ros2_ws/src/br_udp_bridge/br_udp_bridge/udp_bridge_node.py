@@ -28,12 +28,15 @@ class UdpBridgeNode(Node):
         self.declare_parameter("send_rate_hz", 50.0)
         self.declare_parameter("command_timeout_sec", 0.3)
         self.declare_parameter("ack_timeout_sec", 0.1)
+        self.declare_parameter("link_timeout_sec", 0.35)
         self.stm32 = (str(self.get_parameter("stm32_ip").value),
                       int(self.get_parameter("command_port").value))
         self.period = 1.0 / float(self.get_parameter("send_rate_hz").value)
         self.command_timeout = float(self.get_parameter("command_timeout_sec").value)
         self.ack_timeout = float(self.get_parameter("ack_timeout_sec").value)
-        if self.period <= 0 or self.command_timeout <= 0 or self.ack_timeout <= 0:
+        self.link_timeout = float(self.get_parameter("link_timeout_sec").value)
+        if (self.period <= 0 or self.command_timeout <= 0 or self.ack_timeout <= 0 or
+                self.link_timeout <= self.period):
             raise ValueError("send_rate_hz and timeout parameters must be positive")
 
         self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -50,9 +53,11 @@ class UdpBridgeNode(Node):
         self.latest_twist = (0, 0, 0)
         self.last_command_time = 0.0
         self.sequence = 0
+        self.sequence_synced = False
         self.pending_acks = AckWindow(capacity=4)
         self.ack_seen = False
         self.last_ack_time = 0.0
+        self.link_start_time = time.monotonic()
         self.last_successful_ack_time = 0.0
         self.link_fault_latched = False
         self.disable_seen_after_fault = False
@@ -175,6 +180,13 @@ class UdpBridgeNode(Node):
         message.data = json.dumps(record, separators=(",", ":"))
         self.status_pub.publish(message)
 
+    def _sync_sequence_from_telemetry(self, values):
+        accepted = values.get("accepted_command_seq")
+        if accepted is not None and not self.sequence_synced:
+            self.sequence = (int(accepted) + 1) & 0xFFFF
+            self.sequence_synced = True
+            self.get_logger().info("Synchronized command sequence from STM32 telemetry")
+
     def on_pneumatic_command(self, msg):
         now = time.monotonic()
         if (not self.enabled or not self.ack_seen or self.link_fault_latched or
@@ -257,6 +269,15 @@ class UdpBridgeNode(Node):
     def on_timer(self):
         self._drain()
         now = time.monotonic()
+        no_startup_ack = (self.last_ack_time == 0.0 and
+                          now - self.link_start_time >= self.link_timeout)
+        ack_stream_stale = (self.last_ack_time > 0.0 and
+                            now - self.last_ack_time >= self.link_timeout)
+        if (not self.link_fault_latched and
+                (no_startup_ack or (self.ack_seen and ack_stream_stale))):
+            self._latch_link_fault(
+                "ACK_HEARTBEAT_TIMEOUT",
+                "no STM32 ACK for %.0f ms" % (self.link_timeout * 1000.0))
         expired = self.pending_acks.expired(now, self.ack_timeout)
         if expired:
             self._latch_link_fault("ACK_TIMEOUT", "no ACK for command sequences %s" % expired)
@@ -264,11 +285,13 @@ class UdpBridgeNode(Node):
             self.pending_acks.clear()
             self._latch_link_fault("ACK_WINDOW_FULL", "four commands are awaiting ACK")
         motion_valid = (self.enabled and self.ack_seen and not self.link_fault_latched and
+                        self.sequence_synced and
                         self.last_command_time > 0 and
                         now - self.last_command_time <= self.command_timeout)
         # A zero-velocity state holds the wheels without invoking the firmware's
         # emergency STOP. Reserve STOP for an explicit latched mission/link fault.
-        hard_stop = self.link_fault_latched or self.mission_stop_latched
+        hard_stop = (self.link_fault_latched or self.mission_stop_latched or
+                     not self.sequence_synced)
         command_id = CommandId.STOP if hard_stop else CommandId.MOTION
         payload = b"" if hard_stop else struct.pack("<iii", 0, 0, 0)
         if motion_valid and not hard_stop:
@@ -281,8 +304,10 @@ class UdpBridgeNode(Node):
                 vx = max(-600, min(600, vx))
                 wz = max(-1500, min(1500, wz))
             payload = struct.pack("<iii", vx, 0, wz)
-        packet = Packet(MessageType.COMMAND, self.sequence, command_id, payload)
-        self.sequence = (self.sequence + 1) & 0xFFFF
+        packet_sequence = 0 if not self.sequence_synced else self.sequence
+        packet = Packet(MessageType.COMMAND, packet_sequence, command_id, payload)
+        if self.sequence_synced:
+            self.sequence = (self.sequence + 1) & 0xFFFF
         try:
             self.tx.sendto(encode(packet), self.stm32)
             # MOTION is a latest-value stream at 50 Hz; tracking every ACK
@@ -309,6 +334,7 @@ class UdpBridgeNode(Node):
                               "payload_hex": packet.payload.hex()}
                     if packet.message_type == MessageType.TELEMETRY:
                         values = decode_telemetry_v1(packet.payload)
+                        self._sync_sequence_from_telemetry(values)
                         record.update(values)
                         telemetry = telemetry_to_message(values, self.get_clock().now().to_msg())
                         self.telemetry_pub.publish(telemetry)
