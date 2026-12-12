@@ -40,7 +40,7 @@ colcon test-result --verbose
 
 ## Current field commissioning blockers
 
-The five non-Earth checkpoints (`sky.pt`, `mustika.pt`, `stairs.pt`, `block_placement.pt`, `central_pillar.pt`), measured field waypoints/Nav2 settings, calibrated RGB-D and robot TF, verified LiDAR driver, calibrated wheel/IMU data, and physical actuator/E-stop commissioning are not supplied by this repository. The STM32 pneumatic gate stays disabled until the external MOSFET and limit switch harness is electrically checked. Use the readiness checklist and audit documents before operating the robot.
+The four non-Earth checkpoints (`sky.pt`, `mustika.pt`, `block_placement.pt`, `central_pillar.pt`), measured field waypoints/Nav2 settings, calibrated RGB-D and robot TF, verified LiDAR driver, calibrated wheel/IMU data, and physical actuator/E-stop commissioning are not supplied by this repository. The official field has no L1-L2 stairs; the level-transition route and mechanism require commissioning, and its software gate remains disabled. The STM32 pneumatic gate stays disabled until the external MOSFET and limit switch harness is electrically checked. Use the readiness checklist and audit documents before operating the robot.
 
 ## Contributing and tests
 

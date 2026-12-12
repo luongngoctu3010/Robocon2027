@@ -13,10 +13,6 @@ vision_assets:
     runtime_weights: models/mustika.pt
     dataset_archive: datasets/mustika.zip
     expected_class: mustika
-  stairs:
-    runtime_weights: models/stairs.pt
-    dataset_archive: datasets/stairs.zip
-    expected_class: stairs
   block_placement_area:
     runtime_weights: models/block_placement.pt
     dataset_archive: datasets/block_placement.zip

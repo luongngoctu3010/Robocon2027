@@ -6,10 +6,9 @@ Danh sách này tổng hợp các điều kiện đang chặn `python3 Robocon.p
 
 - [ ] Huấn luyện và đặt checkpoint Sky tại `br_robot/br_vision/models/sky.pt`.
 - [ ] Huấn luyện và đặt checkpoint Mustika tại `br_robot/br_vision/models/mustika.pt`.
-- [ ] Huấn luyện và đặt checkpoint cầu thang tại `br_robot/br_vision/models/stairs.pt`.
 - [ ] Huấn luyện và đặt checkpoint khu đặt block tại `br_robot/br_vision/models/block_placement.pt`.
 - [ ] Huấn luyện và đặt checkpoint trụ trung tâm tại `br_robot/br_vision/models/central_pillar.pt`.
-- [ ] Xác nhận nhãn đầu ra đúng lần lượt: `sky_blue`, `mustika`, `stairs`, `block_placement_area`, `central_pillar`.
+- [ ] Xác nhận nhãn đầu ra đúng lần lượt: `sky_blue`, `mustika`, `block_placement_area`, `central_pillar`.
 - [ ] Kiểm tra model Earth hiện có tại `br_robot/br_vision/best.pt`.
 - [ ] Kiểm tra ảnh/video thật để xác nhận model nhận diện ổn định. File ZIP là dữ liệu huấn luyện, không thay thế checkpoint `.pt`.
 
@@ -30,8 +29,8 @@ Danh sách này tổng hợp các điều kiện đang chặn `python3 Robocon.p
 - [ ] `waypoint_transfer`
 - [ ] `waypoint_l1_earth_staging`
 - [ ] `waypoint_tower1`
-- [ ] `waypoint_stairs_l1`
-- [ ] `waypoint_stairs_l2`
+- [ ] `waypoint_level_transition_l1` (điểm chờ/tập kết trên L1)
+- [ ] `waypoint_level_transition_l2` (điểm chờ/tập kết trên L2)
 - [ ] `waypoint_l2_earth_staging`
 - [ ] `waypoint_tower2`
 - [ ] `waypoint_central_pillar`
@@ -59,16 +58,17 @@ Hiện các waypoint trên đang để trống. Bản đồ sân thi đấu khô
 - [ ] Kiểm tra ACK hoàn tất chỉ xuất hiện sau khi công tắc hành trình tương ứng xác nhận.
 - [ ] Chỉ sau khi lắp và kiểm tra mạch driver, đổi `PNEUMATIC_IO_COMMISSIONED` trong `Core/Inc/actuator.h` khỏi `0U`.
 
-## 6. Stepper, cầu thang và nâng thân
+## 6. Stepper, chuyển tầng L1-L2 và nâng thân
 
 - [ ] Kiểm tra hai TB6600, hai step motor, chiều quay và hai motor quay ngược chiều cơ khí theo lắp đặt.
 - [ ] Đấu bốn công tắc: dưới/trên stepper trước (motor 1), dưới/trên stepper sau (motor 2).
 - [ ] Kiểm chứng nâng/hạ thân đến công tắc trên/dưới; kiểm tra dừng khi chạm hành trình và khi có lỗi.
-- [ ] Kiểm chứng chu trình leo L1→L2: nâng thân, tiến theo thời gian cấu hình, hạ phần trước, chờ, rồi hạ phần sau.
-- [ ] Kiểm chứng chu trình xuống L2→L1: HC-SR04 hướng xuống kích hoạt khi khoảng cách vượt ngưỡng, nâng phần trước, tiến 2 giây, nâng phần sau, rồi hạ cả hai.
+- [ ] Thiết kế/kiểm chứng cơ cấu đi từ L1 lên L2 (+300 mm) tại vị trí được phép trên L1; luật V1.1 không quy định cầu thang L1-L2.
+- [ ] Xác nhận profile hành trình, độ ổn định và giới hạn an toàn cho cả hai chiều; công tắc trên/dưới hiện chỉ báo điểm cuối, không xác nhận cao độ L2 (+300 mm).
+- [ ] Chỉ nối LEO_CAU_THANG/XUONG với chuyển tầng sau khi cơ cấu thật và profile đã được xác minh; thuật toán hiện giữ khóa `STEPPER_LEVEL_TRANSITION_COMMISSIONED = False`.
 - [ ] Xác nhận chiều tiến 60 mm/s, thời gian tiến và các khoảng chờ an toàn trên robot được kê/chặn phù hợp.
 - [ ] Chỉ bật `STEPPER_LEVEL_TRANSITION_COMMISSIONED` sau khi thử chu trình trên cơ cấu thật.
-- [ ] Xác nhận HC-SR04 hoạt động khi chạy tầng và bị tắt trong chu trình nâng thân để đặt block.
+- [ ] Xác nhận cảm biến đo tầng hoạt động trong cơ cấu đã chọn và bị tắt trong chu trình nâng thân để đặt block.
 
 ## 7. Servo Sky và độ cao Mustika
 

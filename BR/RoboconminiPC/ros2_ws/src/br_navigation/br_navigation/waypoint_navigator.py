@@ -22,6 +22,7 @@ class WaypointNavigator(Node):
         # a DOUBLE_ARRAY and later rejects valid [x, y, yaw] parameter values.
         for name in ("ramp_entry", "transfer", "tower1", "tower2",
                       "central_pillar", "l1_earth_staging", "l2_earth_staging",
+                      "level_transition_l1", "level_transition_l2",
                       "stairs_l1", "stairs_l2"):
             self.declare_parameter("waypoint_" + name, Parameter.Type.DOUBLE_ARRAY)
         self.goal_client = ActionClient(self, NavigateToPose, "navigate_to_pose")

@@ -16,11 +16,13 @@ class State(str, Enum):
     STAGE_EARTH_L1 = "STAGE_EARTH_L1"
     NAVIGATE_TOWER1 = "NAVIGATE_TOWER1"
     BUILD_TOWER1 = "BUILD_TOWER1"
-    NAVIGATE_STAIRS_L1 = "NAVIGATE_STAIRS_L1"
+    NAVIGATE_LEVEL_TRANSITION_L1 = "NAVIGATE_STAIRS_L1"
+    NAVIGATE_STAIRS_L1 = "NAVIGATE_STAIRS_L1"  # legacy alias for recovery payloads
     CLIMB_TO_L2 = "CLIMB_TO_L2"
     NAVIGATE_EARTH_STAGE_L2 = "NAVIGATE_EARTH_STAGE_L2"
     STAGE_EARTH_L2 = "STAGE_EARTH_L2"
-    NAVIGATE_STAIRS_L2 = "NAVIGATE_STAIRS_L2"
+    NAVIGATE_LEVEL_TRANSITION_L2 = "NAVIGATE_STAIRS_L2"
+    NAVIGATE_STAIRS_L2 = "NAVIGATE_STAIRS_L2"  # legacy alias for recovery payloads
     DESCEND_TO_L1 = "DESCEND_TO_L1"
     NAVIGATE_TOWER2 = "NAVIGATE_TOWER2"
     BUILD_TOWER2 = "BUILD_TOWER2"
@@ -42,9 +44,9 @@ DEFAULT_TIMEOUTS = {
     State.RECEIVE_BLOCKS: 20.0,
     State.NAVIGATE_EARTH_STAGE_L1: 30.0, State.STAGE_EARTH_L1: 20.0,
     State.NAVIGATE_TOWER1: 30.0, State.BUILD_TOWER1: 30.0,
-    State.NAVIGATE_STAIRS_L1: 45.0, State.CLIMB_TO_L2: 60.0,
+    State.NAVIGATE_LEVEL_TRANSITION_L1: 45.0, State.CLIMB_TO_L2: 60.0,
     State.NAVIGATE_EARTH_STAGE_L2: 60.0, State.STAGE_EARTH_L2: 25.0,
-    State.NAVIGATE_STAIRS_L2: 45.0, State.DESCEND_TO_L1: 60.0,
+    State.NAVIGATE_LEVEL_TRANSITION_L2: 45.0, State.DESCEND_TO_L1: 60.0,
     State.NAVIGATE_TOWER2: 60.0, State.BUILD_TOWER2: 30.0,
     State.CHECK_SANCTUARY: 10.0, State.WAIT_MUSTIKA: 180.0,
     State.RECEIVE_MUSTIKA: 20.0, State.NAVIGATE_CENTRAL_PILLAR: 30.0,
@@ -116,7 +118,7 @@ class MissionMachine:
             if self.state in (State.NAVIGATE_RAMP_ENTRY, State.NAVIGATE_TRANSFER,
                               State.NAVIGATE_EARTH_STAGE_L1, State.NAVIGATE_TOWER1,
                               State.NAVIGATE_EARTH_STAGE_L2,
-                              State.NAVIGATE_STAIRS_L1, State.NAVIGATE_STAIRS_L2,
+                              State.NAVIGATE_LEVEL_TRANSITION_L1, State.NAVIGATE_LEVEL_TRANSITION_L2,
                               State.NAVIGATE_TOWER2, State.NAVIGATE_CENTRAL_PILLAR,
                               State.WAIT_MUSTIKA):
                 reason = event.get("reason", "unspecified navigation failure")
@@ -150,13 +152,13 @@ class MissionMachine:
                 return self._error("L1 staged Earth does not match transfer round 1", now)
             self.earth_staged_l1 = True
             return self._transition(State.NAVIGATE_TRANSFER, now, "descend_or_return_transfer_for_round2")
-        elif self.state == State.NAVIGATE_STAIRS_L1 and name == "ARRIVED_STAIRS_L1":
+        elif self.state == State.NAVIGATE_LEVEL_TRANSITION_L1 and name in ("ARRIVED_LEVEL_TRANSITION_L1", "ARRIVED_STAIRS_L1"):
             actions = {"earth_stage": "climb_to_l2_for_earth_stage",
                        "tower2": "climb_to_l2_for_tower2",
                        "central_pillar": "climb_to_l2_for_mustika"}
             action = actions.get(self.l2_destination)
             if action is None:
-                return self._error("L1 stairs reached without a valid L2 destination", now)
+                return self._error("L1 transition point reached without a valid L2 destination", now)
             return self._transition(State.CLIMB_TO_L2, now, action)
         elif self.state == State.CLIMB_TO_L2 and name == "L2_REACHED":
             if self.l2_destination == "earth_stage":
@@ -166,12 +168,12 @@ class MissionMachine:
             if self.l2_destination == "central_pillar":
                 return self._transition(State.NAVIGATE_CENTRAL_PILLAR, now, "navigate_l2_central_pillar")
             return self._error("L2 reached without a valid destination", now)
-        elif self.state == State.NAVIGATE_STAIRS_L2 and name == "ARRIVED_STAIRS_L2":
+        elif self.state == State.NAVIGATE_LEVEL_TRANSITION_L2 and name in ("ARRIVED_LEVEL_TRANSITION_L2", "ARRIVED_STAIRS_L2"):
             actions = {"round4": "descend_to_l1_for_round4",
                        "mustika": "descend_to_l1_for_mustika"}
             action = actions.get(self.l1_destination)
             if action is None:
-                return self._error("L2 stairs reached without a valid L1 destination", now)
+                return self._error("L2 transition point reached without a valid L1 destination", now)
             return self._transition(State.DESCEND_TO_L1, now, action)
         elif self.state == State.DESCEND_TO_L1 and name == "L1_REACHED":
             if self.l1_destination == "round4":
@@ -186,7 +188,7 @@ class MissionMachine:
                 return self._error("L2 staged Earth does not match transfer round 3", now)
             self.earth_staged_l2 = True
             self.l1_destination = "round4"
-            return self._transition(State.NAVIGATE_STAIRS_L2, now, "navigate_stairs_l2")
+            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L2, now, "navigate_level_transition_l2")
         elif self.state == State.NAVIGATE_TOWER1 and name == "ARRIVED_TOWER1":
             self.build_step = 0
             return self._transition(State.BUILD_TOWER1, now, "build_tower1_next_layer")
@@ -240,7 +242,7 @@ class MissionMachine:
                 return self._error("Sanctuary requires two standing Complete Towers, one in Shared Area, with BR tower proofs", now)
             self.sanctuary_achieved = True
             self.l1_destination = "mustika"
-            return self._transition(State.NAVIGATE_STAIRS_L2, now, "navigate_stairs_l2")
+            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L2, now, "navigate_level_transition_l2")
         elif self.state == State.WAIT_MUSTIKA and name == "MUSTIKA_HANDOVER_READY":
             return self._transition(State.RECEIVE_MUSTIKA, now, "support_mustika_for_direct_handover")
         elif self.state == State.RECEIVE_MUSTIKA and name == "MUSTIKA_SECURED":
@@ -250,7 +252,7 @@ class MissionMachine:
                 return self._error("Mustika handover not confirmed stable", now)
             self.mustika_carried = True
             self.l2_destination = "central_pillar"
-            return self._transition(State.NAVIGATE_STAIRS_L1, now, "navigate_stairs_l1")
+            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L1, now, "navigate_level_transition_l1")
         elif self.state == State.NAVIGATE_CENTRAL_PILLAR and name == "ARRIVED_CENTRAL_PILLAR":
             return self._transition(State.PLACE_MUSTIKA, now, "place_mustika")
         elif self.state == State.PLACE_MUSTIKA and name == "MUSTIKA_ENSHRINED":
@@ -292,11 +294,11 @@ class MissionMachine:
             return self._transition(State.NAVIGATE_TOWER1, now, "navigate_tower1")
         if self.transfer_round == 3:
             self.l2_destination = "earth_stage"
-            return self._transition(State.NAVIGATE_STAIRS_L1, now, "navigate_stairs_l1")
+            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L1, now, "navigate_level_transition_l1")
         if not self.earth_staged_l2 or not self.tower1_complete:
             return self._error("round 4 requires staged L2 Earth and complete Tower 1", now)
         self.l2_destination = "tower2"
-        return self._transition(State.NAVIGATE_STAIRS_L1, now, "navigate_stairs_l1")
+        return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L1, now, "navigate_level_transition_l1")
 
     def _consume(self, earth: int = 0, sky: int = 0) -> bool:
         if self.earth_carried < earth or self.sky_carried < sky:
@@ -336,9 +338,9 @@ class MissionMachine:
                 (staged_l1 and round_no != 1) or (staged_l2 and round_no != 3) or
                 (staged_l1 and t1done) or (staged_l2 and not t1done) or
                 (staged_l2 and t2base) or
-                (resume_state in (State.NAVIGATE_STAIRS_L1, State.CLIMB_TO_L2) and
+                (resume_state in (State.NAVIGATE_LEVEL_TRANSITION_L1, State.CLIMB_TO_L2) and
                  l2_destination not in ("earth_stage", "tower2", "central_pillar")) or
-                (resume_state in (State.NAVIGATE_STAIRS_L2, State.DESCEND_TO_L1) and
+                (resume_state in (State.NAVIGATE_LEVEL_TRANSITION_L2, State.DESCEND_TO_L1) and
                  l1_destination not in ("round4", "mustika"))):
 
             return []

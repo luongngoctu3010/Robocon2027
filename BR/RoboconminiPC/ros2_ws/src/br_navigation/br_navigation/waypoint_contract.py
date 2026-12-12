@@ -10,6 +10,9 @@ NAVIGATION_ACTIONS = {
     "navigate_transfer_for_round3": ("transfer", "ARRIVED_TRANSFER"),
     "navigate_transfer_for_round4": ("transfer", "ARRIVED_TRANSFER"),
     "navigate_transfer_and_wait_for_tr_handover": ("transfer", "ARRIVED_TRANSFER"),
+    "navigate_level_transition_l1": ("level_transition_l1", "ARRIVED_LEVEL_TRANSITION_L1"),
+    "navigate_level_transition_l2": ("level_transition_l2", "ARRIVED_LEVEL_TRANSITION_L2"),
+    # Backward-compatible action routes for older mission clients.
     "navigate_stairs_l1": ("stairs_l1", "ARRIVED_STAIRS_L1"),
     "navigate_stairs_l2": ("stairs_l2", "ARRIVED_STAIRS_L2"),
     "navigate_tower1": ("tower1", "ARRIVED_TOWER1"),

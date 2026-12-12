@@ -12,5 +12,9 @@ br_waypoint_navigator:
     waypoint_central_pillar: []
     waypoint_l1_earth_staging: []
     waypoint_l2_earth_staging: []
+    # Survey safe transition staging points; these are not stair locations.
+    waypoint_level_transition_l1: []
+    waypoint_level_transition_l2: []
+    # Legacy parameters retained for clients from earlier software versions.
     waypoint_stairs_l1: []
     waypoint_stairs_l2: []
