@@ -17,7 +17,17 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/lyrical/setup.bash
-          cd ros2_ws
+          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE"
+          else
+            echo "Cannot locate RoboconminiPC/ros2_ws from checkout root" >&2
+            exit 1
+          fi
+          cd "$MINIPC_ROOT/ros2_ws"
           rosdep update
           rosdep install --from-paths src --ignore-src -r -y
       - name: Build and test ROS workspace
@@ -25,7 +35,17 @@ jobs:
         run: |
           export ROS_HOME=/tmp/br-ros-home
           source /opt/ros/lyrical/setup.bash
-          cd ros2_ws
+          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE"
+          else
+            echo "Cannot locate RoboconminiPC/ros2_ws from checkout root" >&2
+            exit 1
+          fi
+          cd "$MINIPC_ROOT/ros2_ws"
           colcon build --base-paths src
           colcon test --base-paths src
           colcon test-result --verbose
@@ -33,6 +53,17 @@ jobs:
         shell: bash
         run: |
           export PYTHONPYCACHEPREFIX=/tmp/br-pycache
+          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
+          elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
+            MINIPC_ROOT="$GITHUB_WORKSPACE"
+          else
+            echo "Cannot locate RoboconminiPC sources from checkout root" >&2
+            exit 1
+          fi
+          cd "$MINIPC_ROOT"
           python3 -m compileall -q Robocon.py br_robot/br_vision ros2_ws/src
           bash -n br_robot/br_vision/run_robot.sh br_robot/br_vision/run_astra.sh \
             br_robot/br_vision/build_depth_dump.sh br_vision_v3/br_vision/run_astra.sh \
