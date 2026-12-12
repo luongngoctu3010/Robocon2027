@@ -1,148 +1,128 @@
 <div align="center">
 
-# 🤖 ROBOCON 2027 · TR
-### Hệ thống điều khiển xe Mecanum và ba cơ cấu gắp khí nén
+# 🤖 ROBOCON 2027
+### BR × TR · Nền tảng robot thi đấu đa cơ cấu
 
-**Mini PC + tay điều khiển → ESP32 Wi‑Fi → Arduino Mega 2560 → động cơ & van điện từ**
+**Từ điều khiển tự hành và xử lý nhiệm vụ đến vận hành Mecanum, gắp và đặt vật thể.**
 
-![Platform](https://img.shields.io/badge/Platform-Robocon%202027-1266F1?style=for-the-badge)
-![Controller](https://img.shields.io/badge/Controller-Arduino%20Mega%202560-00979D?style=for-the-badge&logo=arduino&logoColor=white)
-![Wireless](https://img.shields.io/badge/Link-ESP32%20Wi--Fi-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
+![Season](https://img.shields.io/badge/Season-2027-174EA6?style=for-the-badge)
+![Robots](https://img.shields.io/badge/Platforms-BR%20%2B%20TR-6A3DAA?style=for-the-badge)
+![Firmware](https://img.shields.io/badge/Firmware-STM32%20%7C%20Mega-00979D?style=for-the-badge&logo=arduino&logoColor=white)
+![Software](https://img.shields.io/badge/Software-Python%20%7C%20ROS%202-22314E?style=for-the-badge&logo=ros&logoColor=white)
 ![Status](https://img.shields.io/badge/Status-Đang%20phát%20triển-orange?style=for-the-badge)
 
-*Điều khiển rõ ràng. Phản hồi nhanh. Cơ cấu khí nén có liên động và watchdog.*
+*Hai nền tảng robot. Một mục tiêu: phối hợp chính xác trên sân Robocon 2027.*
 
 </div>
 
 ---
 
-## ✨ Tổng quan
+## 🌟 Dự án
 
-TR là bộ điều khiển robot sử dụng **4 bánh Mecanum**, **4 driver IBT‑2**, encoder hồi tiếp tốc độ, tay điều khiển tương thích PS2 qua Mini PC, và **3 xy lanh** điều khiển bằng **3 van 5/2 hai cuộn**. Mini PC gửi lệnh không dây đến ESP32; ESP32 chuyển gói lệnh qua UART cho Mega để xử lý chuyển động và cơ cấu gắp.
+**Robocon2027** lưu trữ mã nguồn và tài liệu của hai nền tảng trong cùng một repository:
+
+- **BR** — nền tảng robot dùng Mini PC và STM32F767. Phần mềm gồm điều phối chiến thuật, ROS 2, thị giác máy tính, giao tiếp UDP, điều khiển động cơ và các cơ cấu chấp hành.
+- **TR** — nền tảng điều khiển Mecanum bằng tay cầm, Mini PC, ESP32 và Arduino Mega 2560; hỗ trợ ba xy lanh gắp khí nén.
+
+BR và TR có cấu hình điều khiển, giao thức và phần cứng riêng. Hãy chọn đúng thư mục nền tảng trước khi build, nạp firmware hoặc đấu dây.
+
+## 🧭 Bản đồ repository
+
+```text
+Robocon2027/
+├── BR/
+│   ├── Robocon/                 # STM32F767 · firmware, CubeIDE, tài liệu
+│   └── RoboconminiPC/           # Mini PC · chiến thuật Python và ROS 2
+├── TR/
+│   ├── Arduinomega2560/         # Mecanum, PID encoder, UART và điều khiển van
+│   ├── ESP32/                   # Wi‑Fi AP, UDP → UART
+│   └── Ubuntu26.04/             # Đọc tay cầm và gửi gói UDP
+└── README.md                    # Tổng quan BR + TR
+```
+
+### BR · Mini PC và STM32
 
 ```mermaid
 flowchart LR
-    P[🎮 Tay điều khiển USB] -->|pygame · 50 Hz| M[💻 Mini PC Ubuntu]
-    M -->|Wi‑Fi UDP · port 5000| E[📡 ESP32 Access Point]
-    E -->|UART2 · 115200| A[🧠 Arduino Mega 2560]
-    A -->|PWM + encoder| D[⚙️ 4 × IBT‑2 · 4 bánh Mecanum]
-    A -->|D30–D35| V[🫧 3 van 5/2 hai cuộn]
-    V --> C[🦾 3 xy lanh gắp]
+    C[RGB-D camera] --> V[Python vision · nhận diện vật thể]
+    L[LiDAR] --> R[ROS 2 · localization / SLAM / Nav2]
+    V --> T[Mission & task manager]
+    R --> T
+    T --> P[Mini PC · Robocon.py]
+    P -->|UDP · motion / servo / actuator| S[STM32F767]
+    S --> H[Hoverboard motor controllers]
+    S --> A[Stepper · servo · I/O cơ cấu]
 ```
 
-## 🧭 Cấu trúc repository
+BR tổ chức các gói ROS 2 cho camera, vision, LiDAR, localization, navigation, SLAM, giao tiếp UDP và quản lý nhiệm vụ. Firmware STM32F767 xử lý chuyển động, telemetry, servo và giao tiếp phần cứng. Các giới hạn commissioning, giao thức và sơ đồ chân chi tiết nằm trong `BR/Robocon/Documentation/` và `BR/Robocon/MINIPC_PROTOCOL.md`.
 
-```text
-TR/
-├── Arduinomega2560/
-│   └── Arduinomega2560.ino    # Mecanum, PID encoder, UART, watchdog, 3 van
-├── ESP32/
-│   ├── ESP32.ino              # Wi‑Fi AP, kiểm tra UDP, chuyển tiếp UART
-│   ├── wifi_secrets.example.h # Mẫu cấu hình Wi‑Fi
-│   └── .gitignore             # Không đưa mật khẩu thật lên Git
-└── Ubuntu26.04/
-    └── ps2_wifi.py            # Đọc tay cầm và phát lệnh UDP
+**Khởi động từ Mini PC:** xem hướng dẫn tại [`BR/RoboconminiPC/ros2_ws/README.md`](BR/RoboconminiPC/ros2_ws/README.md). Tệp `Robocon.py` có các chế độ xem chiến thuật, preflight và chạy thử riêng. Luồng nhiệm vụ đầy đủ có các cổng kiểm tra phần cứng, hiệu chuẩn camera, waypoint, navigation và cơ cấu; không bỏ qua các cổng này khi chạy robot thật.
+
+### TR · Điều khiển tay cầm và Mecanum
+
+```mermaid
+flowchart LR
+    J[🎮 Tay cầm] -->|pygame · 50 Hz| M[Mini PC Ubuntu]
+    M -->|Wi‑Fi · UDP 5000| E[ESP32 AP · 192.168.1.100]
+    E -->|UART2 · 115200| A[Arduino Mega 2560]
+    A -->|PWM + encoder| W[4 bánh Mecanum]
+    A -->|D30–D35| P[3 van 5/2 hai cuộn]
 ```
 
-## 🕹️ Điều khiển chuyển động
+Mega dùng LX/LY/RX để điều khiển chuyển động Mecanum và encoder để hồi tiếp tốc độ. Mỗi lần nhấn nút gắp hoặc nhả kích hoạt cuộn van tương ứng bằng xung mặc định 200 ms; có watchdog để dừng động cơ và ngắt cuộn van khi mất gói điều khiển.
 
-Bộ điều khiển đọc bốn trục analog thành các giá trị **0–255**, với **128 là vị trí giữa**. Mega dùng LX, LY và RX để tính lệnh Mecanum, chuẩn hóa tốc độ bánh và điều chỉnh tốc độ bằng PID dựa trên encoder. RY được truyền trong gói dữ liệu để giữ nguyên giao thức tay cầm.
-
-| Kênh | Vai trò trong firmware |
-|---|---|
-| LX | Di chuyển ngang |
-| LY | Tiến / lùi |
-| RX | Xoay trái / phải |
-| RY | Được truyền và hiển thị chẩn đoán; chưa tham gia công thức Mecanum |
-
-### Chân driver và encoder Mega 2560
-
-| Bánh | RPWM | LPWM | RE | LE | Encoder A/B |
-|---|---:|---:|---:|---:|---|
-| M1 · trước phải | 5 | 6 | 22 | 23 | A2 / 38 |
-| M2 · trước trái | 7 | 8 | 24 | 25 | A3 / 39 |
-| M3 · sau trái | 9 | 10 | 26 | 27 | A20 / 40 |
-| M4 · sau phải | 11 | 12 | 28 | 29 | A21 / 41 |
-
-## 🦾 Ba xy lanh · ba van 5/2
-
-Mỗi van dùng một cuộn cho chiều **A / gắp** và một cuộn cho chiều **B / nhả**. Một lần nhấn tạo cạnh nhấn và kích hoạt cuộn tương ứng trong một xung; giữ nút không lặp lệnh. Hai cuộn của cùng van không được bật đồng thời.
-
-| Cơ cấu | Cuộn A · gắp | Nút / bitmask | Cuộn B · nhả | Nút / bitmask |
+| Xy lanh | Cuộn A · gắp | Bit nút | Cuộn B · nhả | Bit nút |
 |---|---:|---:|---:|---:|
-| Gắp trên | D30 | 1 | D31 | 2 |
-| Gắp giữa | D32 | 8 | D33 | 16 |
-| Gắp dưới | D34 | 64 | D35 | 128 |
+| Trên | D30 | 1 | D31 | 2 |
+| Giữa | D32 | 8 | D33 | 16 |
+| Dưới | D34 | 64 | D35 | 128 |
 
-Độ dài xung mặc định là **200 ms**, đặt tại `VALVE_PULSE_MS` trong sketch Mega. Hãy đối chiếu thông số cuộn van và hiệu chỉnh thời gian phù hợp với phần cứng thực tế trước khi vận hành.
+Thời gian xung được đặt bởi `VALVE_PULSE_MS` trong sketch Mega. Xác nhận yêu cầu cuộn van và chỉnh giá trị theo datasheet trước khi vận hành.
 
-## 📡 Giao thức điều khiển
-
-Mini PC gửi UDP đến `192.168.1.100:5000` ở tốc độ 50 Hz. Một gói ASCII có dạng:
-
-```text
-LX,LY,RX,RY,BUTTONS\n
-```
-
-Ví dụ lệnh trung tâm, không nhấn nút:
-
-```text
-128,128,128,128,0
-```
-
-`BUTTONS` là bitmask 32 bit. ESP32 kiểm tra đúng 5 trường, giới hạn bốn trục trong 0–255 rồi chuyển tiếp qua UART2 ở 115200 baud theo UART1 của Mega.
-
-### Đấu nối ESP32 ↔ Mega
-
-| ESP32 | Arduino Mega 2560 |
-|---|---|
-| GPIO17 · UART2 TX | D19 · RX1 |
-| GND | GND chung |
-
-Firmware dùng AP `192.168.1.100/24`, UDP port `5000`. GPIO16 được khai báo RX nhưng không cần nối để điều khiển một chiều. Đảm bảo hai bo mạch có **GND chung** và mức điện áp UART tương thích.
-
-## 🚀 Cài đặt
-
-### 1. Nạp ESP32
-
-1. Cài Arduino IDE và gói board ESP32 phù hợp.
-2. Trong `TR/ESP32`, sao chép `wifi_secrets.example.h` thành `wifi_secrets.h`.
-3. Đặt SSID và mật khẩu riêng trong file mới; file thật được `.gitignore` loại khỏi Git.
-4. Mở `ESP32.ino`, chọn đúng board ESP32 và cổng nạp, rồi nạp firmware.
-
-### 2. Nạp Arduino Mega
-
-1. Mở `TR/Arduinomega2560/Arduinomega2560.ino`.
-2. Chọn **Arduino Mega 2560** và nạp chương trình.
-3. Nối GPIO17 ESP32 sang D19 Mega; nối GND chung.
-4. Kiểm tra lại dây PWM, encoder, driver, van và nguồn theo sơ đồ chân ở trên.
-
-### 3. Chạy bộ điều khiển trên Mini PC
-
-Ubuntu 26.04 cần Python 3 và pygame:
+**Khởi động TR:** tạo `TR/ESP32/wifi_secrets.h` từ `wifi_secrets.example.h`, cấu hình SSID/mật khẩu, nạp `ESP32.ino` và `Arduinomega2560.ino`, nối GPIO17 ESP32 sang D19 Mega cùng GND chung; trên Mini PC cài `pygame`, kết nối vào Wi‑Fi của ESP32 và chạy:
 
 ```bash
 python3 -m pip install pygame
 python3 TR/Ubuntu26.04/ps2_wifi.py
 ```
 
-Kết nối Mini PC vào Wi‑Fi đã cấu hình trong `wifi_secrets.h`, kết nối tay cầm rồi chạy chương trình. Nhấn `Ctrl+C` để dừng; chương trình gửi gói trung tâm nhiều lần khi thoát.
+## 🧰 Công nghệ
 
-## 🛡️ An toàn và hiệu chỉnh
+| Lớp | BR | TR |
+|---|---|---|
+| Máy tính điều khiển | Mini PC · Python · ROS 2 | Mini PC · Python · pygame |
+| Bộ điều khiển | STM32F767 · STM32CubeIDE | Arduino Mega 2560 |
+| Mạng / giao tiếp | UDP và UART tới bộ điều khiển động cơ | ESP32 SoftAP · UDP · UART2 |
+| Cơ cấu chính | Bánh truyền động, nâng hạ, servo và cơ cấu nhiệm vụ | 4 bánh Mecanum, 3 xy lanh khí nén |
+| Mã nguồn bắt đầu | `BR/RoboconminiPC/` và `BR/Robocon/` | `TR/` |
 
-- Mega bắt đầu với tất cả đầu ra van ở mức LOW. Mất lệnh điều khiển quá **300 ms** sẽ dừng động cơ và ngắt mọi cuộn van.
-- Sau watchdog, cần thả hết nút để tái kích hoạt nhận lệnh van; thao tác này tránh tự chạy cơ cấu khi tay cầm đang giữ nút.
-- Chỉ thử van khi robot được kê an toàn, nguồn khí có thể ngắt nhanh và khu vực chuyển động đã thông thoáng.
-- Kiểm tra đúng điện áp cuộn, driver công suất, diode/bảo vệ ngược áp, cầu chì và dòng nguồn. Không cấp cuộn van trực tiếp từ chân GPIO.
-- Thời gian xung 200 ms là giá trị cấu hình ban đầu, cần xác nhận theo datasheet van và thử nghiệm thực tế.
-- Mật khẩu trong file ví dụ chỉ là mẫu; thay bằng mật khẩu riêng trước khi vận hành.
+## 🛠️ Bắt đầu phát triển
 
-## 📍 Trạng thái
+1. Clone repository và chọn nền tảng cần làm việc.
+2. Đọc README và tài liệu trong thư mục thành phần trước khi thay đổi giao thức hoặc pin.
+3. Với **BR**, build workspace ROS 2 từ `BR/RoboconminiPC/ros2_ws` theo distro có trên máy; mở project STM32 từ `BR/Robocon/` bằng STM32CubeIDE.
+4. Với **TR**, nạp sketch tương ứng trong Arduino IDE và cấu hình Wi‑Fi riêng trước khi chạy bộ điều khiển Mini PC.
+5. Thử với robot được kê an toàn, nguồn động cơ/khí nén có thể ngắt nhanh và người vận hành đứng ngoài vùng chuyển động.
 
-Firmware và tài liệu đang được tổ chức cho hệ thống TR theo sơ đồ và ánh xạ nút mô tả ở đây. Repository chưa khẳng định đã biên dịch hoặc chạy thử trên phần cứng; cần kiểm tra đấu nối và chạy thử an toàn trước khi thi đấu.
+Không commit mật khẩu Wi‑Fi, khóa truy cập, log có dữ liệu nhạy cảm hoặc cấu hình máy cá nhân. Các thông số phần cứng cần đo và hiệu chỉnh phải được xác nhận trên robot trước khi dùng trong trận.
+
+## 📚 Tài liệu nhanh
+
+- [Giao thức Mini PC ↔ STM32 và sơ đồ lệnh](BR/Robocon/MINIPC_PROTOCOL.md)
+- [Tài liệu kiến trúc BR](BR/Robocon/Documentation/BR_ARCHITECTURE.md)
+- [Bản đồ chân STM32](BR/Robocon/Documentation/STM32_PIN_MAP_105.md)
+- [Workspace ROS 2 BR](BR/RoboconminiPC/ros2_ws/README.md)
+- [Firmware Arduino Mega TR](TR/Arduinomega2560/Arduinomega2560.ino)
+- [Firmware cầu nối ESP32 TR](TR/ESP32/ESP32.ino)
+- [Bộ điều khiển tay cầm TR](TR/Ubuntu26.04/ps2_wifi.py)
+
+## 📍 Trạng thái dự án
+
+Repository kết hợp mã nguồn BR và TR để tiện phát triển chung. Mức độ hoàn thiện và khả năng vận hành khác nhau giữa từng phân hệ; cấu hình trong mã không tự xác nhận phần cứng đã lắp đặt, hiệu chuẩn hoặc nghiệm thu. Xem trạng thái từng gói và điều kiện commissioning trong tài liệu tương ứng trước khi bật chuyển động, navigation hay van.
 
 <div align="center">
 
-**ROBOCON 2027 · Điều khiển chính xác, phối hợp nhịp nhàng.**
+### ROBOCON 2027
+**Thiết kế · Tích hợp · Hiệu chỉnh · Chinh phục sân đấu**
 
 </div>
