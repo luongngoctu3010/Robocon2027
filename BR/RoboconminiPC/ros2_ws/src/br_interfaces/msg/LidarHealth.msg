@@ -1,8 +1,0 @@
-std_msgs/Header header
-bool scan_valid
-uint32 sample_count
-float32 scan_rate_hz
-float32 valid_fraction
-bool angle_metadata_valid
-bool range_metadata_valid
-string status
