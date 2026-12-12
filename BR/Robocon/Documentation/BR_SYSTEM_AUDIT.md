@@ -233,3 +233,14 @@ mission executor absent, and pneumatic firmware gate disabled.
 - Host tests and ROS 2 build/test instructions are in each project's README;
   separate GitHub Actions workflows run firmware host tests and ROS 2 CI. A
   redistribution license has not been selected.
+- Recheck after the 2026-12-12 bridge/firmware update: periodic zero-velocity
+  MOTION packets now hold the wheels without aborting an active cylinder or
+  stepper routine; explicit STOP still aborts and clears queued valve requests.
+  Direct valve requests received during a stroke enter an eight-item FIFO.
+  The motion stream no longer consumes the one-shot ACK window, and missing
+  UDP sequence numbers are accepted as packet loss rather than a firmware
+  fault. IWDG now uses nominal 6 s timeout and is refreshed by the main loop.
+  High-motion commands arm a 400 ms no-encoder-progress cutoff. Neither change
+  verifies the physical wiring. E-stop/safety GPIO remains unconnected because
+  input polarity and reset circuitry are unverified; do not treat software
+  faults as a substitute for a hardwired E-stop.

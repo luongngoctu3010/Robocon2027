@@ -28,6 +28,7 @@ class FakeBridge:
     on_mission_action = UdpBridgeNode.on_mission_action
     on_mission_state = UdpBridgeNode.on_mission_state
     _maybe_clear_mission_stop = UdpBridgeNode._maybe_clear_mission_stop
+    on_timer = UdpBridgeNode.on_timer
 
     def __init__(self, *, enabled=True, fresh_ack=True):
         self.enabled = enabled
@@ -49,6 +50,9 @@ class FakeBridge:
         self.last_command_time = 1.0
         self.latest_twist = (300, 0, 0)
         self.logger = FakeLogger()
+        self.period = 0.02
+        self.command_timeout = 0.3
+        self.drained = 0
 
     def get_logger(self):
         return self.logger
@@ -59,8 +63,31 @@ class FakeBridge:
     def _latch_link_fault(self, code, detail):
         self.faults.append((code, detail))
 
+    def _drain(self):
+        self.drained += 1
+
 
 class PneumaticBridgeCommandTest(unittest.TestCase):
+    def test_idle_and_stale_motion_send_zero_velocity_without_filling_ack_window(self):
+        bridge = FakeBridge()
+        bridge.last_command_time = 0.0
+
+        UdpBridgeNode.on_timer(bridge)
+
+        packet = decode(bridge.tx.sent[-1][0])
+        self.assertEqual(packet.command_id, CommandId.MOTION)
+        self.assertEqual(packet.payload, b"\0" * 12)
+        self.assertEqual(bridge.pending_acks.pending, {})
+
+    def test_latched_task_stop_still_sends_emergency_stop_command(self):
+        bridge = FakeBridge()
+        bridge.mission_stop_latched = True
+
+        UdpBridgeNode.on_timer(bridge)
+
+        packet = decode(bridge.tx.sent[-1][0])
+        self.assertEqual(packet.command_id, CommandId.STOP)
+
     def test_armed_bridge_sends_generic_channel_and_tracks_ack_sequence(self):
         bridge = FakeBridge()
         command = PneumaticCommand()

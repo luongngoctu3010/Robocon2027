@@ -320,7 +320,9 @@ def parse_args(argv=None):
     p.add_argument("--steer-sign", type=int, choices=(1, -1), default=1, help="doi -1 neu xe quay nguoc")
     p.add_argument("--stop-dist", type=float, default=0.8, help="Astra Pro mat depth khi qua gan (~0.6 m)")
     p.add_argument("--slow-range", type=float, default=0.8)
-    p.add_argument("--deadband", type=float, default=0.08)
+    # The downstream motor controller already applies its PWM start threshold.
+    # Keep the software steering deadzone at zero to avoid stacking thresholds.
+    p.add_argument("--deadband", type=float, default=0.0)
     p.add_argument("--turn-only", type=float, default=0.45)
     p.add_argument("--confirm-frames", type=int, default=3)
     p.add_argument("--gate-px", type=float, default=120)

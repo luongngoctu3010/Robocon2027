@@ -2,6 +2,8 @@
 
 `Robocon.py` is the single supported full mission entry point. It coordinates the strategy with the ROS 2 task manager, Nav2 actions and STM32 UDP bridge. `br_robot/br_vision/run_robot.sh` and `run_astra.sh` are compatibility wrappers only.
 
+The supported BR detector and RGB-D helper sources live in `br_robot/br_vision`; `br_vision_v3/br_vision` is a retained legacy snapshot and is not imported by the full mission. Keep new vision changes in the supported directory. Model checkpoints (`*.pt`) and the locally built `depth_dump` helper are ignored by Git; rebuild the helper from `depth_dump.cpp` and the local Orbbec SDK.
+
 ## Run
 
 From this repository root:

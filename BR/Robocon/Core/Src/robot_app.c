@@ -14,11 +14,15 @@
 #include <string.h>
 
 #define MOTION_TIMEOUT_MS       300U
+#define ENCODER_STALL_TIMEOUT_MS 400U
+#define ENCODER_WATCH_MIN_VX_MM_S 60
+#define ENCODER_WATCH_MIN_WZ_MRAD_S 200
 #define TELEMETRY_PERIOD_MS      20U
 #define HEARTBEAT_PERIOD_MS     500U
 #define ALERT_BEEP_MS           120U
 #define CONTROL_QUEUE_DEPTH       4U
 #define CONTROL_QUEUE_MAX_SIZE   64U
+#define DEFERRED_ACTUATOR_DEPTH   8U
 #define V1_ACK_CACHE_DEPTH         4U
 #define YAW_RATE_PID_KP            0.35f
 #define YAW_RATE_PID_KI            0.08f
@@ -42,6 +46,10 @@ static ControlQueueItem control_queue[CONTROL_QUEUE_DEPTH];
 static uint8_t control_queue_head;
 static uint8_t control_queue_tail;
 static uint8_t control_queue_count;
+static Robot_ProtocolV1Packet deferred_actuator_queue[DEFERRED_ACTUATOR_DEPTH];
+static uint8_t deferred_actuator_head;
+static uint8_t deferred_actuator_tail;
+static uint8_t deferred_actuator_count;
 
 static uint32_t last_motion_tick;
 static uint32_t next_telemetry_tick;
@@ -50,6 +58,10 @@ static uint32_t beep_end_tick;
 static uint32_t motion_sequence;
 static uint8_t motion_active;
 static uint8_t watchdog_stopped = 1U;
+static int32_t encoder_watch_count[ENCODER_COUNT];
+static uint32_t encoder_watch_progress_tick[ENCODER_COUNT];
+static uint8_t encoder_watch_active;
+static uint8_t encoder_fault_latched;
 static uint8_t heartbeat_state;
 static uint8_t alert_beeping;
 static uint8_t v1_sequence_initialized;
@@ -79,10 +91,95 @@ typedef enum
 static EarthStackState earth_stack_state;
 static uint8_t earth_successful_drop_count;
 static void SignalAlert(void);
+static void SendMotionStop(const char *status);
+static uint8_t EarthStack_IsActive(void);
+static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet);
+
+static uint8_t QueueDeferredActuator(const Robot_ProtocolV1Packet *packet)
+{
+    if ((packet == NULL) || (deferred_actuator_count >= DEFERRED_ACTUATOR_DEPTH))
+        return 0U;
+    deferred_actuator_queue[deferred_actuator_head] = *packet;
+    deferred_actuator_head = (uint8_t)((deferred_actuator_head + 1U) %
+                                       DEFERRED_ACTUATOR_DEPTH);
+    ++deferred_actuator_count;
+    return 1U;
+}
+
+static void ClearDeferredActuators(void)
+{
+    deferred_actuator_head = 0U;
+    deferred_actuator_tail = 0U;
+    deferred_actuator_count = 0U;
+}
+
+static void ServiceDeferredActuator(void)
+{
+    uint16_t result;
+    Robot_ProtocolV1Packet *packet;
+    if ((deferred_actuator_count == 0U) || (Actuator_IsBusy() != 0U) ||
+        (EarthStack_IsActive() != 0U))
+        return;
+    packet = &deferred_actuator_queue[deferred_actuator_tail];
+    result = ExecuteV1Command(packet);
+    if (result == ROBOT_V1_ACK_OK)
+    {
+        deferred_actuator_tail = (uint8_t)((deferred_actuator_tail + 1U) %
+                                           DEFERRED_ACTUATOR_DEPTH);
+        --deferred_actuator_count;
+    }
+    else
+    {
+        UDP_Manager_SendStatus("ACT_REJECTED:QUEUED_COMMAND");
+        deferred_actuator_tail = (uint8_t)((deferred_actuator_tail + 1U) %
+                                           DEFERRED_ACTUATOR_DEPTH);
+        --deferred_actuator_count;
+    }
+}
 
 static uint8_t EarthStack_IsActive(void)
 {
     return (uint8_t)(earth_stack_state != EARTH_STACK_IDLE);
+}
+
+static void EncoderWatch_Arm(void)
+{
+    uint32_t i;
+    uint32_t now = HAL_GetTick();
+    for (i = 0U; i < ENCODER_COUNT; ++i)
+    {
+        encoder_watch_count[i] = Encoder_GetCount((Encoder_Id)i);
+        encoder_watch_progress_tick[i] = now;
+    }
+    encoder_watch_active = 1U;
+}
+
+static void EncoderWatch_Task(uint32_t now)
+{
+    uint32_t i;
+    if ((encoder_watch_active == 0U) || (encoder_fault_latched != 0U)) return;
+    for (i = 0U; i < ENCODER_COUNT; ++i)
+    {
+        int32_t count = Encoder_GetCount((Encoder_Id)i);
+        if (count != encoder_watch_count[i])
+        {
+            encoder_watch_count[i] = count;
+            encoder_watch_progress_tick[i] = now;
+        }
+        else if ((uint32_t)(now - encoder_watch_progress_tick[i]) >=
+                 ENCODER_STALL_TIMEOUT_MS)
+        {
+            encoder_fault_latched = 1U;
+            encoder_watch_active = 0U;
+            SendMotionStop("FAULT:ENCODER_STALL");
+            (void)IO_Write(IO_FAULT_LED, GPIO_PIN_SET);
+            SignalAlert();
+            UDP_Manager_SendV1Fault(ROBOT_V1_FAULT_ENCODER_STALL,
+                                    ROBOT_V1_FAULT_SOURCE_DRIVE,
+                                    v1_last_sequence, now);
+            return;
+        }
+    }
 }
 
 static void EarthStack_StartLowering(const char *failure_status)
@@ -331,6 +428,8 @@ static void SendTelemetryV1(uint32_t now, const int32_t counts[4])
 
 static void SendMotionStop(const char *status)
 {
+    encoder_watch_active = 0U;
+    ClearDeferredActuators();
     Actuator_Abort();
     Stepper_Abort();
     earth_stack_state = EARTH_STACK_IDLE;
@@ -352,11 +451,34 @@ static void SendMotionStop(const char *status)
     }
 }
 
+/* The motion watchdog owns only the drive output. It must not abort a
+ * cylinder stroke or a body-lift sequence when the MiniPC velocity stream
+ * goes stale; explicit STOP/fault handling remains the full abort path. */
+static void HoldWheelsOnly(const char *status)
+{
+    if (UART_Manager_SendMotion(0, 0) == HAL_OK)
+    {
+        ResetYawRatePid();
+        motion_active = 0U;
+        encoder_watch_active = 0U;
+        watchdog_stopped = 1U;
+        if (status != NULL) UDP_Manager_SendStatus(status);
+    }
+    else
+    {
+        SendMotionStop("FAULT:UART_TX");
+        (void)IO_Write(IO_FAULT_LED, GPIO_PIN_SET);
+        SignalAlert();
+    }
+}
+
 void RobotApp_Init(void)
 {
     IO_Manager_Init();
     Actuator_Init();
     Encoder_Init();
+    encoder_watch_active = 0U;
+    encoder_fault_latched = 0U;
     Stepper_Init();
     ServoManager_Init();
     UDP_Manager_Init();
@@ -568,6 +690,8 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
     switch (packet->command_id)
     {
         case ROBOT_V1_CMD_STOP:
+            ClearDeferredActuators();
+            encoder_watch_active = 0U;
             if (UART_Manager_SendMotion(0, 0) != HAL_OK)
             {
                 return ROBOT_V1_ACK_INTERNAL_ERROR;
@@ -590,6 +714,9 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
             {
                 return ROBOT_V1_ACK_BAD_VALUE;
             }
+            if ((encoder_fault_latched != 0U) &&
+                ((command.vx_mm_s != 0) || (command.wz_mrad_s != 0)))
+                return ROBOT_V1_ACK_SAFETY_STOP;
             if ((EarthStack_IsActive() != 0U) &&
                 ((command.vx_mm_s != 0) || (command.wz_mrad_s != 0)))
             {
@@ -618,6 +745,17 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
             last_motion_tick = HAL_GetTick();
             motion_active = (uint8_t)((steer != 0) || (speed != 0));
             watchdog_stopped = 0U;
+            if ((command.vx_mm_s >= ENCODER_WATCH_MIN_VX_MM_S) ||
+                (command.vx_mm_s <= -ENCODER_WATCH_MIN_VX_MM_S) ||
+                (command.wz_mrad_s >= ENCODER_WATCH_MIN_WZ_MRAD_S) ||
+                (command.wz_mrad_s <= -ENCODER_WATCH_MIN_WZ_MRAD_S))
+            {
+                if (encoder_watch_active == 0U) EncoderWatch_Arm();
+            }
+            else
+            {
+                encoder_watch_active = 0U;
+            }
             (void)IO_Write(IO_FAULT_LED, GPIO_PIN_RESET);
             return ROBOT_V1_ACK_OK;
         }
@@ -650,6 +788,7 @@ static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
                 return ROBOT_V1_ACK_INTERNAL_ERROR;
             }
             motion_active = 0U;
+            encoder_watch_active = 0U;
             watchdog_stopped = 1U;
             last_motion_tick = HAL_GetTick();
             Stepper_CommandResult result = Stepper_LeoCauThang();
@@ -696,7 +835,6 @@ static void ProcessProtocolV1Control(const ControlQueueItem *item)
     Robot_ProtocolV1Packet packet;
     uint8_t sequence_result;
     uint16_t result;
-    uint16_t delta;
     uint8_t i;
 
     if ((Protocol_DecodeV1(item->data, item->length, &packet) == 0U) ||
@@ -708,6 +846,29 @@ static void ProcessProtocolV1Control(const ControlQueueItem *item)
     sequence_result = Protocol_CheckSequenceV1(v1_sequence_initialized,
                                                 v1_last_sequence,
                                                 packet.sequence);
+
+    /* STOP is the queue's safety-priority command. Execute it even if an
+     * earlier datagram was lost, or if the STOP itself is a retransmission.
+     * Never move the sequence watermark backwards for a delayed STOP. */
+    if (packet.command_id == ROBOT_V1_CMD_STOP)
+    {
+        result = ExecuteV1Command(&packet);
+        if ((sequence_result == ROBOT_V1_SEQUENCE_NEW) ||
+            (v1_sequence_initialized == 0U))
+        {
+            v1_sequence_initialized = 1U;
+            v1_last_sequence = packet.sequence;
+        }
+        v1_ack_cache[v1_ack_cache_next].sequence = packet.sequence;
+        v1_ack_cache[v1_ack_cache_next].command = packet.command_id;
+        v1_ack_cache[v1_ack_cache_next].result = result;
+        v1_ack_cache[v1_ack_cache_next].valid = 1U;
+        v1_ack_cache_next = (uint8_t)((v1_ack_cache_next + 1U) % V1_ACK_CACHE_DEPTH);
+        UDP_Manager_SendV1Ack(packet.sequence, packet.command_id, result,
+                              HAL_GetTick());
+        return;
+    }
+
     if (sequence_result == ROBOT_V1_SEQUENCE_DUPLICATE)
     {
         result = ROBOT_V1_ACK_BAD_STATE;
@@ -744,31 +905,21 @@ static void ProcessProtocolV1Control(const ControlQueueItem *item)
         return;
     }
 
-    if (v1_sequence_initialized != 0U)
+    /* A lost UDP datagram is not a firmware fault. Serialize direct valve
+     * commands so button taps during an active cylinder stroke are retained. */
+    if ((packet.command_id == ROBOT_V1_CMD_ACTUATOR) &&
+        (EarthStack_IsActive() == 0U) &&
+        ((Actuator_IsBusy() != 0U) || (deferred_actuator_count != 0U)))
     {
-        delta = (uint16_t)(packet.sequence - v1_last_sequence);
-        if (delta > 1U)
-        {
-            UDP_Manager_SendV1Fault(ROBOT_V1_FAULT_SEQUENCE_GAP,
-                                    ROBOT_V1_FAULT_SOURCE_PROTOCOL,
-                                    packet.sequence, HAL_GetTick());
-            /* Resynchronize at this sequence but do not execute a command
-             * after a gap (it may be a delayed MOTION following a lost STOP). */
-            result = ROBOT_V1_ACK_BAD_STATE;
-            v1_sequence_initialized = 1U;
-            v1_last_sequence = packet.sequence;
-            v1_ack_cache[v1_ack_cache_next].sequence = packet.sequence;
-            v1_ack_cache[v1_ack_cache_next].command = packet.command_id;
-            v1_ack_cache[v1_ack_cache_next].result = result;
-            v1_ack_cache[v1_ack_cache_next].valid = 1U;
-            v1_ack_cache_next = (uint8_t)((v1_ack_cache_next + 1U) % V1_ACK_CACHE_DEPTH);
-            UDP_Manager_SendV1Ack(packet.sequence, packet.command_id, result,
-                                  HAL_GetTick());
-            return;
-        }
+        result = QueueDeferredActuator(&packet) ? ROBOT_V1_ACK_OK :
+                                                  ROBOT_V1_ACK_BUSY;
+        if (result == ROBOT_V1_ACK_OK)
+            UDP_Manager_SendStatus("ACT_QUEUED");
     }
-
-    result = ExecuteV1Command(&packet);
+    else
+    {
+        result = ExecuteV1Command(&packet);
+    }
     v1_sequence_initialized = 1U;
     v1_last_sequence = packet.sequence;
     v1_ack_cache[v1_ack_cache_next].sequence = packet.sequence;
@@ -958,10 +1109,12 @@ void RobotApp_Task(void)
 
     BNO08x_Task();
     Encoder_Update();
+    EncoderWatch_Task(now);
     Stepper_Task();
     EarthStack_Service();
     ServiceStepperAutoDrive(now);
     Actuator_Task();
+    ServiceDeferredActuator();
     {
         const char *actuator_status = Actuator_TakeStatus();
         if (actuator_status != NULL)
@@ -996,7 +1149,7 @@ void RobotApp_Task(void)
         ((uint32_t)(now - last_motion_tick) >= MOTION_TIMEOUT_MS) &&
         (watchdog_stopped == 0U))
     {
-        SendMotionStop("MOTION_TIMEOUT:STOPPED");
+        HoldWheelsOnly("MOTION_TIMEOUT:WHEELS_HELD");
         (void)IO_Write(IO_FAULT_LED, GPIO_PIN_SET);
     }
 

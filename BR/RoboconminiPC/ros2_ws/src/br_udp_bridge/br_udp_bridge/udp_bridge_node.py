@@ -266,24 +266,27 @@ class UdpBridgeNode(Node):
         motion_valid = (self.enabled and self.ack_seen and not self.link_fault_latched and
                         self.last_command_time > 0 and
                         now - self.last_command_time <= self.command_timeout)
-        command_id = CommandId.MOTION if motion_valid else CommandId.STOP
-        payload = b""
-        if motion_valid:
+        # A zero-velocity state holds the wheels without invoking the firmware's
+        # emergency STOP. Reserve STOP for an explicit latched mission/link fault.
+        hard_stop = self.link_fault_latched or self.mission_stop_latched
+        command_id = CommandId.STOP if hard_stop else CommandId.MOTION
+        payload = b"" if hard_stop else struct.pack("<iii", 0, 0, 0)
+        if motion_valid and not hard_stop:
             # The verified wheel layout does not support lateral commands yet.
             vx, vy, wz = self.latest_twist
             if vy != 0:
                 self.get_logger().warning("Rejecting lateral /cmd_vel until drivetrain is confirmed")
-                command_id = CommandId.STOP
+                vx, wz = 0, 0
             else:
                 vx = max(-600, min(600, vx))
                 wz = max(-1500, min(1500, wz))
-                payload = struct.pack("<iii", vx, 0, wz)
+            payload = struct.pack("<iii", vx, 0, wz)
         packet = Packet(MessageType.COMMAND, self.sequence, command_id, payload)
         self.sequence = (self.sequence + 1) & 0xFFFF
         try:
             self.tx.sendto(encode(packet), self.stm32)
-            if not self.pending_acks.add(packet.sequence, now):
-                self._latch_link_fault("ACK_WINDOW_FULL", "could not track outgoing sequence")
+            # MOTION is a latest-value stream at 50 Hz; tracking every ACK
+            # would fill the small one-shot command window during packet loss.
         except (OSError, PacketError) as exc:
             self._latch_link_fault("UDP_SEND", str(exc))
 
@@ -314,13 +317,16 @@ class UdpBridgeNode(Node):
                         record.update({"acknowledged_sequence": acknowledged,
                                        "result_code": result_code,
                                        "firmware_tick_ms": firmware_tick})
-                        if not self.pending_acks.acknowledge(acknowledged):
+                        matched = self.pending_acks.acknowledge(acknowledged)
+                        if not matched:
                             self.get_logger().warning("ACK references unknown sequence %d" % acknowledged)
-                        elif result_code == 0:
+                        if result_code == 0:
+                            # Periodic MOTION ACKs are intentionally not stored
+                            # in the one-shot ACK window, but still prove link health.
                             self.ack_seen = True
                             self.last_ack_time = time.monotonic()
                             self.last_successful_ack_time = self.last_ack_time
-                        else:
+                        elif matched or packet.command_id == CommandId.MOTION:
                             self.last_ack_time = time.monotonic()
                             self._latch_link_fault("COMMAND_REJECTED", "STM32 result_code=%d for sequence=%d" % (result_code, acknowledged))
                     elif packet.message_type == MessageType.FAULT:

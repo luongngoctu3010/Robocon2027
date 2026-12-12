@@ -72,6 +72,7 @@ static void MX_USART1_UART_Init(void);
 static void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN PFP */
 static void MiniPC_CommandService(void);
+static void IWDG_Start(void);
 
 /* USER CODE END PFP */
 
@@ -85,6 +86,29 @@ static void MiniPC_CommandService(void)
 {
   MX_LWIP_Process();
   RobotApp_Task();
+}
+
+/* Start the independent watchdog with an approximately six-second timeout.
+ * The main loop refreshes it only after servicing Ethernet and RobotApp. */
+static void IWDG_Start(void)
+{
+  uint32_t start_tick;
+  RCC->CSR |= RCC_CSR_LSION;
+  start_tick = HAL_GetTick();
+  while ((RCC->CSR & RCC_CSR_LSIRDY) == 0U)
+  {
+    if ((uint32_t)(HAL_GetTick() - start_tick) > 1000U)
+    {
+      Error_Handler();
+    }
+  }
+
+  IWDG->KR = 0x5555U;
+  IWDG->PR = 4U;       /* LSI / 64 */
+  IWDG->RLR = 3000U;   /* about 6 s at nominal 32 kHz LSI */
+  while (IWDG->SR != 0U) { }
+  IWDG->KR = 0xAAAAU;
+  IWDG->KR = 0xCCCCU;
 }
 
 /* USER CODE END 0 */
@@ -133,6 +157,7 @@ int main(void)
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
   RobotApp_Init();
+  IWDG_Start();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -145,6 +170,7 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     MiniPC_CommandService();
+    IWDG->KR = 0xAAAAU;
   }
   /* USER CODE END 3 */
 }

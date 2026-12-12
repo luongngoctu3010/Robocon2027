@@ -17,9 +17,7 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/lyrical/setup.bash
-          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
-            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
-          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+          if [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
           elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE"
@@ -35,9 +33,7 @@ jobs:
         run: |
           export ROS_HOME=/tmp/br-ros-home
           source /opt/ros/lyrical/setup.bash
-          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
-            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
-          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+          if [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
           elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE"
@@ -53,9 +49,7 @@ jobs:
         shell: bash
         run: |
           export PYTHONPYCACHEPREFIX=/tmp/br-pycache
-          if [[ -d "$GITHUB_WORKSPACE/BR/RoboconminiPC/ros2_ws" ]]; then
-            MINIPC_ROOT="$GITHUB_WORKSPACE/BR/RoboconminiPC"
-          elif [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
+          if [[ -d "$GITHUB_WORKSPACE/RoboconminiPC/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE/RoboconminiPC"
           elif [[ -d "$GITHUB_WORKSPACE/ros2_ws" ]]; then
             MINIPC_ROOT="$GITHUB_WORKSPACE"
@@ -66,5 +60,4 @@ jobs:
           cd "$MINIPC_ROOT"
           python3 -m compileall -q Robocon.py br_robot/br_vision ros2_ws/src
           bash -n br_robot/br_vision/run_robot.sh br_robot/br_vision/run_astra.sh \
-            br_robot/br_vision/build_depth_dump.sh br_vision_v3/br_vision/run_astra.sh \
-            br_vision_v3/br_vision/build_depth_dump.sh
+            br_robot/br_vision/build_depth_dump.sh

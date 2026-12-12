@@ -2,6 +2,9 @@ br_waypoint_navigator:
   ros__parameters:
     map_frame: map
     team_color: RED
+    # Fill [x, y, yaw] after surveying the robot start pose and route in the
+    # field map. Empty lists deliberately fail preflight: field dimensions do
+    # not define this robot's SLAM origin or safe route.
     waypoint_ramp_entry: []
     waypoint_transfer: []
     waypoint_tower1: []
