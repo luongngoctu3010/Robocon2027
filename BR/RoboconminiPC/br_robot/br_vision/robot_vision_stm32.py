@@ -271,10 +271,10 @@ class Follower:
         if close:
             return 0, 0, "GAN DICH"
 
-        # Khoi ben phai (err_x > 0) -> quay phai
+        # Positive STM32/UART steer turns right; target right -> steer right.
         steer = 0
         if abs(err_x) > a.deadband:
-            steer = a.steer_sign * -err_x * a.max_steer
+            steer = a.steer_sign * err_x * a.max_steer
 
         # Giam toc khi gan dich; lech tam nhieu thi quay tai cho
         ratio = np.clip((self.dist - a.stop_dist) / a.slow_range, 0.0, 1.0)

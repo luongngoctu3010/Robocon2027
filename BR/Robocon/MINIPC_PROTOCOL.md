@@ -9,7 +9,7 @@ two's complement.
 | Offset | Type | Meaning |
 | ---: | --- | --- |
 | 0 | `uint16` | Start marker `0xABCD` |
-| 2 | `int16` | Angular velocity in milliradians/second |
+| 2 | `int16` | Angular velocity in milliradians/second; positive turns right (clockwise), negative turns left (counter-clockwise) |
 | 4 | `int16` | Linear velocity in millimeters/second |
 | 6 | `uint16` | Additive checksum: `(start + angular + linear) & 0xFFFF` |
 

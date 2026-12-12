@@ -79,10 +79,11 @@ class UdpBridgeNode(Node):
         self.get_logger().warning("Bridge online; motors disabled until /br/enable=true")
 
     def on_twist(self, msg):
-        # ROS Twist units are m/s and rad/s; protocol units are mm/s and mrad/s.
+        # ROS +angular.z is CCW/left; legacy STM32 UART +steer is right.
+        # Convert ROS yaw into the STM32 protocol's positive-right convention.
         vx = round(msg.linear.x * 1000.0)
         vy = round(msg.linear.y * 1000.0)
-        wz = round(msg.angular.z * 1000.0)
+        wz = -round(msg.angular.z * 1000.0)
         self.latest_twist = (vx, vy, wz)
         self.last_command_time = time.monotonic()
 
