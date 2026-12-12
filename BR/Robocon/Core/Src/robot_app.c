@@ -100,7 +100,6 @@ typedef enum
     EARTH_STACK_FAULT
 } EarthStackState;
 static EarthStackState earth_stack_state;
-static uint8_t earth_successful_drop_count;
 static void SignalAlert(void);
 static void SendMotionStop(const char *status);
 static uint8_t EarthStack_IsActive(void);
@@ -287,7 +286,7 @@ static void EarthStack_StartDropAtTop(void)
     if (result == ACTUATOR_START_OK)
     {
         earth_stack_state = EARTH_STACK_WAIT_DROP;
-        UDP_Manager_SendStatus("ACT_BUSY:THA_EARTH");
+        UDP_Manager_SendStatus("ACT_BUSY:THA_EARTH_STACK");
         return;
     }
 
@@ -328,7 +327,7 @@ static void EarthStack_Service(void)
                  (Stepper_IsAtBottom() != 0U))
         {
             earth_stack_state = EARTH_STACK_IDLE;
-            UDP_Manager_SendStatus("ACT_DONE:THA_EARTH");
+            UDP_Manager_SendStatus("ACT_DONE:THA_EARTH_STACK");
         }
     }
 }
@@ -706,54 +705,53 @@ static uint8_t DispatchActuatorCommand(Robot_TextCommand cmd)
     };
     size_t i;
 
+    if (cmd == ROBOT_CMD_THA_EARTH_STACK)
+    {
+        Stepper_CommandResult step_result;
+        if ((Actuator_IsBusy() != 0U) || (Stepper_IsMotionActive() != 0U) ||
+            (Stepper_IsFaulted() != 0U) ||
+            (earth_stack_state != EARTH_STACK_IDLE))
+        {
+            UDP_Manager_SendStatus("COMMAND_REJECTED:BUSY");
+            return 1U;
+        }
+        if (UART_Manager_SendMotion(0, 0) != HAL_OK)
+        {
+            UDP_Manager_SendStatus("ACT_FAULT:UART_TX");
+            return 1U;
+        }
+        ResetYawRatePid();
+        motion_active = 0U;
+        watchdog_stopped = 1U;
+        if (Stepper_IsAtTop() != 0U)
+        {
+            EarthStack_StartDropAtTop();
+        }
+        else
+        {
+            step_result = Stepper_RaiseEarthStack();
+            if (step_result == STEPPER_COMMAND_OK)
+            {
+                earth_stack_state = EARTH_STACK_WAIT_TOP;
+                UDP_Manager_SendStatus("ACT_BUSY:THA_EARTH_STACK");
+            }
+            else
+            {
+                UDP_Manager_SendStatus(
+                    (step_result == STEPPER_COMMAND_LIMIT_FAULT) ?
+                    "ACT_FAULT:LIMIT_STATE" :
+                    (step_result == STEPPER_COMMAND_TIMER_FAULT) ?
+                    "ACT_FAULT:STEPPER_TIMER" :
+                    "COMMAND_REJECTED:EARTH_BODY_NOT_READY");
+            }
+        }
+        return 1U;
+    }
+
     for (i = 0U; i < (sizeof(table) / sizeof(table[0])); ++i)
     {
         if (table[i].command == cmd)
         {
-            if ((cmd == ROBOT_CMD_THA_EARTH) &&
-                ((earth_successful_drop_count == 1U) ||
-                 (earth_successful_drop_count == 3U)))
-            {
-                Stepper_CommandResult step_result;
-                if ((Actuator_IsBusy() != 0U) ||
-                    (Stepper_IsMotionActive() != 0U) ||
-                    (Stepper_IsFaulted() != 0U))
-                {
-                    UDP_Manager_SendStatus("COMMAND_REJECTED:BUSY");
-                    return 1U;
-                }
-                if (UART_Manager_SendMotion(0, 0) != HAL_OK)
-                {
-                    UDP_Manager_SendStatus("ACT_FAULT:UART_TX");
-                    return 1U;
-                }
-                ResetYawRatePid();
-                motion_active = 0U;
-                watchdog_stopped = 1U;
-                if (Stepper_IsAtTop() != 0U)
-                {
-                    EarthStack_StartDropAtTop();
-                }
-                else
-                {
-                    step_result = Stepper_RaiseEarthStack();
-                    if (step_result == STEPPER_COMMAND_OK)
-                    {
-                        earth_stack_state = EARTH_STACK_WAIT_TOP;
-                        UDP_Manager_SendStatus("ACT_BUSY:THA_EARTH");
-                    }
-                    else
-                    {
-                        UDP_Manager_SendStatus(
-                            (step_result == STEPPER_COMMAND_LIMIT_FAULT) ?
-                            "ACT_FAULT:LIMIT_STATE" :
-                            (step_result == STEPPER_COMMAND_TIMER_FAULT) ?
-                            "ACT_FAULT:STEPPER_TIMER" :
-                            "COMMAND_REJECTED:EARTH_BODY_NOT_READY");
-                    }
-                }
-                return 1U;
-            }
             Actuator_StartResult result = table[i].handler();
             char response[64];
             if (result == ACTUATOR_START_OK)
@@ -1269,8 +1267,6 @@ void RobotApp_Task(void)
         {
             if (strcmp(actuator_status, "ACT_DONE:THA_EARTH") == 0)
             {
-                if (earth_successful_drop_count < 4U)
-                    ++earth_successful_drop_count;
                 if (earth_stack_state == EARTH_STACK_WAIT_DROP)
                 {
                     UDP_Manager_SendStatus("ACT_STEP:EARTH_RELEASED_BODY_LOWERING");

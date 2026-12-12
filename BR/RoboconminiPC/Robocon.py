@@ -87,7 +87,9 @@ def resolve_openni_lib_dir(value: str | Path | None = None) -> Path | None:
 #   STM32:GAP_EARTH                -> gui lenh gap Earth qua UDP/5005
 #   STM32:GAP_SKY                  -> gui lenh gap Sky qua UDP/5005
 #   STM32:GAP_MUSTIKA              -> gui lenh gap Mustika qua UDP/5005
-#   STM32:THA_EARTH / THA_SKY / THA_MUSTIKA -> lenh tha vat tuong ung
+#   STM32:THA_EARTH              -> tha Earth xuong nen; khong nang than
+#   STM32:THA_EARTH_STACK       -> nang than, tha Earth len Earth, ha than
+#   STM32:THA_SKY / THA_MUSTIKA -> tha vat; Sky duoc nang than trong mission
 #   STM32:NANG_THAN / LEO_CAU_THANG -> lenh stepper; chi dung sau khi commissioning
 #   WAIT:...                       -> cho vision/limit/feedback xac nhan, khong phai lenh UDP
 # ============================================================================
@@ -100,21 +102,21 @@ STRATEGY = [
     ("Quet camera xac nhan khu dat L1 va tha Earth 1", "WAIT:block_placement_area"),
     ("Quay ve Transfer", "NAV2:waypoint_transfer"),
     ("Quet va gap Earth thu 2, Sky thu 1", "WAIT:earth_red+sky_blue"),
-    ("Nav2 den Tower 1; ha than dat Earth 2 len Earth 1, xac nhan hanh trinh roi ha than ve vi tri di chuyen", "NAV2:waypoint_tower1+NANG_THAN+THA_EARTH+HA_THAN"),
-    ("Nang than, xoay Sky den goc mat do len da hieu chuan, dat len hai Earth va ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
+    ("Dat Earth 2 len Earth 1: STM32 nang than den cong tac tren, tha Earth, ha than den cong tac duoi", "NAV2:waypoint_tower1+STM32:THA_EARTH_STACK"),
+    ("Nang than, dat Sky len hai Earth, xoay mat do len, ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
     ("Quay ve Transfer", "NAV2:waypoint_transfer"),
     ("Quet va gap Earth thu 3", "WAIT:earth_red"),
-    ("Tai Transfer tren L1, chuyen den diem tiep can len L2 da khao sat", "NAV2:waypoint_level_transition_l1"),
-    ("Chuyen L1 len L2 theo bien phap co khi da commissioning; dung neu chua xac nhan", "STM32:LEO_CAU_THANG+WAIT:L2_LIMITS"),
+    ("Nav2 den chan cau thang L1, quet model stairs", "NAV2:waypoint_stairs_l1+WAIT:stairs"),
+    ("Leo doc L1-L2", "STM32:LEO_CAU_THANG"),
     ("Nav2 den khu dat block L2, xac nhan va tha Earth 3", "NAV2:waypoint_l2_earth_staging+WAIT:block_placement_area"),
-    ("Tai L2, den diem tiep can xuong da khao sat va ve L1 theo bien phap da commissioning", "NAV2:waypoint_level_transition_l2+STM32:XUONG+WAIT:L1_LIMITS"),
+    ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
     ("Quet va gap Earth thu 4, Sky thu 2", "WAIT:earth_red+sky_blue"),
-    ("Tai Transfer, len L2 qua diem tiep can da khao sat; den Tower 2, ha than dat Earth 4 len Earth 3", "NAV2:waypoint_level_transition_l1+STM32:LEO_CAU_THANG+NAV2:waypoint_tower2+NANG_THAN+THA_EARTH+HA_THAN"),
-    ("Nang than, xoay Sky 2 den goc mat do len da hieu chuan, dat len hai Earth va ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
-    ("Xac nhan hai tower dung; xuong L1 tai diem tiep can da khao sat", "NAV2:waypoint_level_transition_l2+STM32:XUONG+WAIT:L1_LIMITS"),
+    ("Leo L2, dat Earth 4 len Earth 3: nang than den cong tac tren, tha Earth, ha than den cong tac duoi", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+THA_EARTH_STACK"),
+    ("Nang than, dat Sky 2 len hai Earth, xoay mat do len, ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
+    ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
     ("Quet va gap Mustika tai Transfer", "WAIT:mustika"),
-    ("Tu Transfer len L2, den Central Pillar theo waypoint da do", "NAV2:waypoint_level_transition_l1+STM32:LEO_CAU_THANG+NAV2:waypoint_central_pillar"),
-    ("Nang Mustika den 800 mm chi sau khi du hanh trinh da duoc hieu chuan; tha va xac nhan vat dung on dinh", "WAIT:central_pillar+STM32:NANG_THAN+THA_MUSTIKA+WAIT:MUSTIKA_STABLE"),
+    ("Nav2 toi cau thang L1, quet stairs va leo L2; den tru trung tam", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+NAV2:waypoint_central_pillar"),
+    ("Quet camera nhan dien tru, tha Mustika bang xy lanh Mustika, khong nang than", "WAIT:central_pillar+STM32:THA_MUSTIKA"),
 ]
 
 # Cau hinh model dung cho preflight, tach khoi danh sach chien thuat.
@@ -122,6 +124,7 @@ VISION_ASSETS = {
     "earth": {"class": "earth_red", "weights": "br_robot/br_vision/best.pt"},
     "sky": {"class": "sky_blue", "weights": "br_robot/br_vision/models/sky.pt"},
     "mustika": {"class": "mustika", "weights": "br_robot/br_vision/models/mustika.pt"},
+    "stairs": {"class": "stairs", "weights": "br_robot/br_vision/models/stairs.pt"},
     "block_placement": {"class": "block_placement_area",
                          "weights": "br_robot/br_vision/models/block_placement.pt"},
     "central_pillar": {"class": "central_pillar",
@@ -274,7 +277,7 @@ def full_strategy_blockers(detector: MultiModelDetector | None = None) -> list[s
             parameters = waypoint_doc.get("br_waypoint_navigator", {}).get("ros__parameters", {})
             required = (
                 "waypoint_ramp_entry", "waypoint_transfer", "waypoint_l1_earth_staging",
-                "waypoint_tower1", "waypoint_level_transition_l1", "waypoint_level_transition_l2",
+                "waypoint_tower1", "waypoint_stairs_l1", "waypoint_stairs_l2",
                 "waypoint_l2_earth_staging", "waypoint_tower2", "waypoint_central_pillar",
             )
             unset = [key for key in required if len(parameters.get(key, [])) != 3]
@@ -575,7 +578,7 @@ class FullMissionExecutorNode:
                 timeout_seconds = 5.0 if isinstance(expected, dict) else 15.0
                 if not isinstance(expected, dict):
                     command_name = raw.decode("ascii")
-                    if command_name in ("LEO_CAU_THANG", "XUONG"):
+                    if command_name in ("LEO_CAU_THANG", "XUONG", "THA_EARTH_STACK"):
                         timeout_seconds = 55.0
                     elif command_name in ("NANG_THAN", "HA_THAN"):
                         timeout_seconds = 25.0
@@ -727,7 +730,7 @@ class FullMissionExecutorNode:
                     return
                 if name in ("place_tower1_earth_middle", "place_tower2_earth_middle"):
                     event = "TOWER1_EARTH_MIDDLE_PLACED" if "tower1" in name else "TOWER2_EARTH_MIDDLE_PLACED"
-                    self._begin_commands(["NANG_THAN", "THA_EARTH", "HA_THAN"],
+                    self._begin_commands(["THA_EARTH_STACK"],
                                          lambda: self._confirm_earth_layers(2, lambda: self.publish_event(event)))
                     return
                 if name in ("place_tower1_sky", "place_tower2_sky"):
@@ -755,7 +758,7 @@ class FullMissionExecutorNode:
                         return any(d.cls_name == "central_pillar" and d.locked and
                                    d.pose_src == "depth" for d in dets)
                     def place_on_pillar():
-                        self._begin_commands(["NANG_THAN", "THA_MUSTIKA", "HA_THAN"],
+                        self._begin_commands(["THA_MUSTIKA"],
                                              lambda: self._scan_for_scene("Mustika stable in Central Pillar",
                                                  self._mustika_on_pillar,
                                                  lambda: self.publish_event("MUSTIKA_ENSHRINED",
@@ -769,19 +772,15 @@ class FullMissionExecutorNode:
                     def start_climb():
                         self._begin_commands(["LEO_CAU_THANG"],
                                              lambda: self.publish_event("L2_REACHED"))
-                    if not STEPPER_LEVEL_TRANSITION_COMMISSIONED:
-                        self.fail("L1-L2 transition hardware/route is not commissioned")
-                        return
-                    start_climb()
+                    self._scan_for_scene("stairs at L1", self._stairs_visible, start_climb,
+                                         timeout=30.0, target_classes=("stairs",))
                     return
                 if name in ("descend_to_l1_for_round4", "descend_to_l1_for_mustika"):
                     def start_descent():
                         self._begin_commands(["XUONG"],
                                              lambda: self.publish_event("L1_REACHED"))
-                    if not STEPPER_LEVEL_TRANSITION_COMMISSIONED:
-                        self.fail("L2-L1 transition hardware/route is not commissioned")
-                        return
-                    start_descent()
+                    self._scan_for_scene("stairs at L2", self._stairs_visible, start_descent,
+                                         timeout=30.0, target_classes=("stairs",))
                     return
                 if name == "mission_complete_continue_safe_until_match_end":
                     self.disable_motion()
@@ -838,6 +837,9 @@ class FullMissionExecutorNode:
                             any(inside(item, area) for item in skies)]
                 # At least two independently detected placement regions are needed.
                 return len(complete) >= 2
+
+            def _stairs_visible(self, dets):
+                return any(d.cls_name == "stairs" and d.locked for d in dets)
 
             def _mustika_visible(self, dets):
                 _, _, _, mustikas, _ = self._scene_classes_in_area(dets)

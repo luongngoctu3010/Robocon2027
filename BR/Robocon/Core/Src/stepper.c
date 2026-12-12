@@ -547,6 +547,15 @@ void Stepper_Task(void)
     uint8_t valid;
     uint32_t now = HAL_GetTick();
 
+    /* Range sensing must stay off for the complete lift/stair sequence,
+     * including timed pauses between individual stepper movements. */
+    if ((Stepper_IsMotionActive() != 0U) ||
+        (auto_ascent_pending != 0U) ||
+        (auto_ascent_state != AUTO_ASCENT_IDLE) ||
+        (auto_descent_state != AUTO_DESCENT_IDLE))
+    {
+        HCSR04_SetEnabled(0U);
+    }
     HCSR04_Task();
 
     if (axis_done_pending != 0U)

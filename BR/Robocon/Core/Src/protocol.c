@@ -416,6 +416,7 @@ Robot_TextCommand Protocol_ParseTextCommand(const uint8_t *data, size_t length)
         {"GAP_SKY", ROBOT_CMD_GAP_SKY},
         {"GAP_MUSTIKA", ROBOT_CMD_GAP_MUSTIKA},
         {"THA_EARTH", ROBOT_CMD_THA_EARTH},
+        {"THA_EARTH_STACK", ROBOT_CMD_THA_EARTH_STACK},
         {"THA_SKY", ROBOT_CMD_THA_SKY},
         {"THA_MUSTIKA", ROBOT_CMD_THA_MUSTIKA},
         {"NANG_TRUOC", ROBOT_CMD_NANG_TRUOC},
