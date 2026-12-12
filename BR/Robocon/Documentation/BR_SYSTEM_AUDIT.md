@@ -43,7 +43,7 @@ new modules or hardware behavior.
 | Pneumatic outputs | `actuator.c` now implements two-cylinder pickup/drop sequences for Earth, Sky and Mustika, using 12 of the existing GPIO outputs and 12 corresponding endpoint inputs. It prevents both coils of one valve being active together, requires endpoint completion, times out and latches faults, reports `ACT_DONE:<action>` only after the final endpoint, and turns coils off on STOP. Coil A is configured as retract and coil B as release/extend; the compile-time default `PNEUMATIC_IO_COMMISSIONED=0` still rejects commands until the MOSFET harness and end-switch polarity are electrically commissioned. |
 | Cylinder limits | The revised design has six cylinders and 12 endpoint switches: grip home/out and lift home/out for each block type. The old workbook includes extra proposed cylinder signals; they are marked unassigned and removed from the active CubeMX pin list. Physical signal wiring and active polarity still need confirmation. |
 | Sensors | HC-SR04 on PC2/PC3 has a driver and is used by the stair routine. I2C1 PB8/PB9 is initialized, and the BNO08x driver reads yaw over that bus with interrupt input PG10. |
-| Safety | A pure fail-closed `Safety_Manager` policy now latches active/unknown logical E-stop, safety-feedback and hoverboard-fault observations until all are safe and a physical reset is confirmed. It is not yet wired into `RobotApp`: safety signal levels/polarity are unverified, and the old `Safety_Enable` output has been removed from the active pin map; no independent hardware safety-enable output is currently configured. `RobotApp` still has only its 300 ms UDP motion timeout; no independent hardware watchdog feed policy was found. |
+| Safety | `RobotApp` now samples E-stop, safety-chain and hoverboard-fault feedback through `Safety_Manager`; unknown/faulted signals latch a stop and reject commands. `SAFETY_IO_COMMISSIONED` defaults off, so the default build fails closed until the five input safe levels are measured and configured. A power cycle with all inputs safe is required to clear a latch. Main starts an approximately 6 s IWDG. These software measures do not replace a verified hardwired power-cut E-stop; physical wiring remains unverified. |
 
 ## Existing MiniPC software
 
@@ -195,11 +195,10 @@ The supplied 105-row workbook has 60 INPUT, 42 OUTPUT and 3 BIDIRECTIONAL rows, 
 - `./Tests/run_actuator_fsm_test.sh` passes both default-locked and simulated-commissioned builds. The commissioned mock covers Earth pickup/drop ordering, endpoint completion, timeout latch and outputs-off behavior; it is not a live valve test.
 - ROS workspace rebuild after four-batch task changes passed all 11 packages. Task Manager tests passed 13/13 on isolated rerun, including staged inventory and recovery. The first whole-workspace test run had a transient typed-topic race in the fault assertion; rerun the whole suite before treating it as fully green.
 - `./Tests/run_safety_manager_test.sh` passes four host-side policy tests with
-  `-Wall -Wextra -Werror -pedantic`. The module remains deliberately unconnected
-  to GPIO because electrical polarity, external safety relay behavior and the
-  physical reset source have not been confirmed. `make -C Debug all -j2` also
-  rebuilds the STM32 target with `safety.c`; the policy is not called by
-  `RobotApp` yet.
+  `-Wall -Wextra -Werror -pedantic`. The policy is now connected to `RobotApp`
+  behind `SAFETY_IO_COMMISSIONED`, defaulting to off. Unknown inputs block all
+  non-STOP commands. The active levels and real safety chain still require
+  electrical commissioning before enabling the input adapter.
 
 
 ## Recheck after MiniPC Ethernet connection (2026-12-11)
@@ -241,6 +240,7 @@ mission executor absent, and pneumatic firmware gate disabled.
   UDP sequence numbers are accepted as packet loss rather than a firmware
   fault. IWDG now uses nominal 6 s timeout and is refreshed by the main loop.
   High-motion commands arm a 400 ms no-encoder-progress cutoff. Neither change
-  verifies the physical wiring. E-stop/safety GPIO remains unconnected because
-  input polarity and reset circuitry are unverified; do not treat software
-  faults as a substitute for a hardwired E-stop.
+  verifies the physical wiring. E-stop/safety GPIO is sampled by the fail-closed
+  software interlock, but the default build keeps that adapter uncommissioned
+  because input polarity and reset circuitry are unverified. Do not treat
+  software faults as a substitute for a hardwired E-stop.

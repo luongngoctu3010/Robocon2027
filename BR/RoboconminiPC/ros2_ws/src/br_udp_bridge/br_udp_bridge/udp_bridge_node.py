@@ -335,6 +335,10 @@ class UdpBridgeNode(Node):
                 except OSError as exc:
                     self.get_logger().error("UDP/%d receive failed: %s" % (port, exc))
                     break
+                # Only trust telemetry, ACK and fault envelopes from the configured
+                # STM32 host. UDP source ports may vary across firmware stacks.
+                if peer[0] != self.stm32[0]:
+                    continue
                 try:
                     packet = decode(data)
                     record = {"port": port, "peer": "%s:%d" % peer,

@@ -51,9 +51,9 @@ Reject wrong magic/version/type, unknown command, nonzero reserved flags,
 length mismatch, oversize datagram, invalid enum/range, CRC mismatch, or stale
 sequence. STM32 caches the last four executed command ACK results; recent
 duplicates are acknowledged without re-execution. Older stale sequences receive
-BAD_STATE. A sequence gap rejects the current command, resynchronizes at that
-sequence, and emits a FAULT; this prevents a delayed MOTION from executing after
-a lost STOP.
+BAD_STATE. A forward sequence gap is accepted as UDP packet loss; the current
+command becomes the new sequence watermark. STOP is executed even when its
+sequence is duplicate or stale, and never moves the watermark backwards.
 
 ## Version 1 command payloads
 
@@ -89,7 +89,9 @@ ACK payload: `uint16 acknowledged_sequence`, `uint16 result_code`, `uint32
 firmware_tick_ms`. Result codes include OK, BUSY, BAD_VALUE, BAD_STATE,
 UNSUPPORTED, SAFETY_STOP, and INTERNAL_ERROR. A successful ACK means accepted
 or dispatched as specified by the result; physical actuator completion is a
-separate event.
+separate event. When a direct actuator request is queued behind an active
+stroke, ACK OK and `ACT_QUEUED` report queue acceptance only. `ACT_DONE:*` or
+`ACT_FAULT:*` reports the later physical outcome.
 
 FAULT payload: `uint16 fault_code`, `uint16 source_id`, `uint16 related_sequence`,
 `uint32 firmware_tick_ms`. Faults include command watchdog, queue overflow,
@@ -106,7 +108,8 @@ mean body velocity, encoder counts, range, IMU yaw, cylinder limits, stepper
 limits and accepted v1 sequence are valid. Values whose validity bit is clear
 must be zero and must not be treated as measurements. State IDs: 0=IDLE,
 1=MOTION, 2=STEPPER, 3=FAULT_INDICATOR. Safety bits: 0=MOTION_ACTIVE,
-1=MOTION_WATCHDOG_STOPPED, 2=STEPPER_ACTIVE, 3=FAULT_LED_ACTIVE.
+1=MOTION_WATCHDOG_STOPPED, 2=STEPPER_ACTIVE, 3=FAULT_LED_ACTIVE,
+4=SAFETY_INTERLOCK_LATCHED.
 
 Current firmware marks encoder counters and the four configured stepper limit
 inputs valid. Range becomes valid only after HC-SR04 is enabled by the existing
@@ -121,8 +124,10 @@ observations, not bench-confirmed calibration.
 - MiniPC sends a heartbeat command at least every 100 ms while the robot is
   enabled. STM32 stops both Hoverboards after 300 ms without valid motion or
   heartbeat; stop must not depend on ROS process cleanup.
-- Every command receives an ACK within 20 ms while the link is healthy. Pending
-  command window is at most four; sequence gaps are detected and reported.
+- Typed commands receive an ACK while the link is healthy. The duplicate ACK
+  cache holds the last four command results; newer sequence values are accepted
+  across UDP packet loss, while stale values are rejected. STOP always executes
+  regardless of a sequence gap.
 - The legacy pneumatic sequence has a compile-time stroke timeout,
   paired-coil interlock and limit completion, but it is gated off by default.
   The v1 payload timeout is still syntax-only; v1 ACTUATOR commands are

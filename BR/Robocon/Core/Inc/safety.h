@@ -3,6 +3,40 @@
 
 #include <stdint.h>
 
+/* Keep the software interlock closed until the physical feedback harness and
+ * active levels have been measured. When enabled, provide all SAFE_LEVEL
+ * values in the project build configuration (0 or 1). */
+#ifndef SAFETY_IO_COMMISSIONED
+#define SAFETY_IO_COMMISSIONED 0U
+#endif
+
+#if SAFETY_IO_COMMISSIONED
+#ifndef SAFETY_ESTOP1_SAFE_LEVEL
+#error "Define SAFETY_ESTOP1_SAFE_LEVEL after measuring E-stop feedback 1"
+#endif
+#ifndef SAFETY_ESTOP2_SAFE_LEVEL
+#error "Define SAFETY_ESTOP2_SAFE_LEVEL after measuring E-stop feedback 2"
+#endif
+#ifndef SAFETY_CHAIN_SAFE_LEVEL
+#error "Define SAFETY_CHAIN_SAFE_LEVEL after measuring safety-chain feedback"
+#endif
+#ifndef SAFETY_HOVERBOARD_FRONT_SAFE_LEVEL
+#error "Define SAFETY_HOVERBOARD_FRONT_SAFE_LEVEL after measuring front fault output"
+#endif
+#ifndef SAFETY_HOVERBOARD_REAR_SAFE_LEVEL
+#error "Define SAFETY_HOVERBOARD_REAR_SAFE_LEVEL after measuring rear fault output"
+#endif
+#if ((SAFETY_ESTOP1_SAFE_LEVEL != 0) && (SAFETY_ESTOP1_SAFE_LEVEL != 1)) || \
+    ((SAFETY_ESTOP2_SAFE_LEVEL != 0) && (SAFETY_ESTOP2_SAFE_LEVEL != 1)) || \
+    ((SAFETY_CHAIN_SAFE_LEVEL != 0) && (SAFETY_CHAIN_SAFE_LEVEL != 1)) || \
+    ((SAFETY_HOVERBOARD_FRONT_SAFE_LEVEL != 0) && \
+     (SAFETY_HOVERBOARD_FRONT_SAFE_LEVEL != 1)) || \
+    ((SAFETY_HOVERBOARD_REAR_SAFE_LEVEL != 0) && \
+     (SAFETY_HOVERBOARD_REAR_SAFE_LEVEL != 1))
+#error "Safety feedback safe levels must be 0 or 1"
+#endif
+#endif
+
 /*
  * Hardware adapters must normalize GPIO readings into these logical values.
  * Do not infer active levels from a pin name or CubeMX pull configuration.

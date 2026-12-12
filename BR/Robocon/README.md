@@ -14,7 +14,7 @@ These tests cover protocol serialization, safety policy, source/pin-map consiste
 
 ## Safety and commissioning
 
-`PNEUMATIC_IO_COMMISSIONED` must remain `0U` until external MOSFET outputs, coil polarity/current, all limit inputs, and STOP behavior are checked on the physical robot. The safety policy is not a substitute for a hardwired E-stop. See `Documentation/FULL_STRATEGY_READINESS.md` and `Documentation/BR_SYSTEM_AUDIT.md`.
+`PNEUMATIC_IO_COMMISSIONED` must remain `0U` until external MOSFET outputs, coil polarity/current, all limit inputs, and STOP behavior are checked on the physical robot. `SAFETY_IO_COMMISSIONED` also defaults to `0U`; while it is off or any safety input is unknown/faulted, firmware rejects motion, servo, stepper, and actuator commands and latches a stop. The latch clears only after a power cycle with every feedback input at its measured safe level. Enable it only after measuring and defining all five `SAFETY_*_SAFE_LEVEL` build macros (0 or 1) and confirming the external safety chain. This software interlock does not replace an independent hardwired E-stop that puts drive and pneumatic energy in a safe state. See `Documentation/FULL_STRATEGY_READINESS.md` and `Documentation/BR_SYSTEM_AUDIT.md`.
 
 ## Configuration and license
 

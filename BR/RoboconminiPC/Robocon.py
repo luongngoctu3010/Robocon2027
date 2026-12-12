@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parent
 VISION_DIR = ROOT / "br_robot" / "br_vision"
 sys.path.insert(0, str(VISION_DIR))
 
-import yaml
-
-from block_detector import BlockDetector
+# Heavy vision dependencies are loaded only after CLI-only and preflight paths.
+yaml = None
+BlockDetector = None
 
 
 STM32_IP = "192.168.10.1"
@@ -935,10 +935,17 @@ def _start_bringup() -> subprocess.Popen | None:
 
 
 def main(argv=None) -> int:
+    global yaml, BlockDetector
     args = parse_args(argv)
     if args.show_strategy:
         print_strategy()
         return 0
+    try:
+        import yaml as yaml_module
+    except Exception as exc:
+        print("[PREFLIGHT BLOCKED] Thieu PyYAML; khong the doc config: " + str(exc))
+        return 2
+    yaml = yaml_module
     errors = validate_strategy_plan()
     if errors:
         print("[LOI CHIEN THUAT]")
@@ -952,12 +959,14 @@ def main(argv=None) -> int:
             print(" -", blocker)
         return 2
     try:
+        from block_detector import BlockDetector as block_detector_class
+        BlockDetector = block_detector_class
         config_path = Path(args.config).expanduser()
         if not config_path.is_absolute():
             config_path = ROOT / config_path
         detector = MultiModelDetector(config_path.resolve(), VISION_ASSETS)
     except Exception as exc:
-        print("[PREFLIGHT BLOCKED] Model checkpoint khong hop le:", exc)
+        print("[PREFLIGHT BLOCKED] Vision/model dependency hoac checkpoint khong san sang:", exc)
         return 2
     blockers = full_strategy_blockers(detector)
     if blockers:

@@ -6,6 +6,7 @@
 #include "hcsr04.h"
 #include "bno08x.h"
 #include "protocol.h"
+#include "safety.h"
 #include "udp.h"
 #include "uart_manager.h"
 #include "servo_manager.h"
@@ -88,6 +89,8 @@ static float yaw_pid_previous_rate;
 static uint32_t yaw_pid_last_tick;
 static uint32_t stepper_auto_refresh_tick;
 static uint8_t stepper_auto_drive_active;
+static Safety_Manager safety_manager;
+static uint8_t safety_stop_applied;
 typedef enum
 {
     EARTH_STACK_IDLE = 0U,
@@ -102,6 +105,59 @@ static void SignalAlert(void);
 static void SendMotionStop(const char *status);
 static uint8_t EarthStack_IsActive(void);
 static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet);
+
+#if SAFETY_IO_COMMISSIONED
+static Safety_Observation Safety_ReadLevel(IO_Signal signal,
+                                           uint8_t safe_level)
+{
+    return ((uint8_t)IO_Read(signal) == safe_level) ?
+           SAFETY_OBSERVATION_SAFE : SAFETY_OBSERVATION_FAULT;
+}
+#endif
+
+static Safety_Inputs Safety_ReadInputs(void)
+{
+    Safety_Inputs inputs = {
+        SAFETY_OBSERVATION_UNKNOWN,
+        SAFETY_OBSERVATION_UNKNOWN,
+        SAFETY_OBSERVATION_UNKNOWN,
+        SAFETY_OBSERVATION_UNKNOWN,
+        SAFETY_OBSERVATION_UNKNOWN
+    };
+
+#if SAFETY_IO_COMMISSIONED
+    inputs.estop_feedback_1 = Safety_ReadLevel(
+        IO_ESTOP_FEEDBACK1, SAFETY_ESTOP1_SAFE_LEVEL);
+    inputs.estop_feedback_2 = Safety_ReadLevel(
+        IO_ESTOP_FEEDBACK2, SAFETY_ESTOP2_SAFE_LEVEL);
+    inputs.safety_feedback = Safety_ReadLevel(
+        IO_SAFETY_FEEDBACK, SAFETY_CHAIN_SAFE_LEVEL);
+    inputs.hoverboard_front_fault = Safety_ReadLevel(
+        IO_HOVERBOARD_FRONT_FAULT, SAFETY_HOVERBOARD_FRONT_SAFE_LEVEL);
+    inputs.hoverboard_rear_fault = Safety_ReadLevel(
+        IO_HOVERBOARD_REAR_FAULT, SAFETY_HOVERBOARD_REAR_SAFE_LEVEL);
+#endif
+    return inputs;
+}
+
+static void SafetyManager_Task(void)
+{
+    Safety_Inputs inputs = Safety_ReadInputs();
+
+    Safety_ManagerUpdate(&safety_manager, &inputs);
+    if ((Safety_ManagerIsMotionPermitted(&safety_manager) == 0U) &&
+        (safety_stop_applied == 0U))
+    {
+        safety_stop_applied = 1U;
+        SendMotionStop("FAULT:SAFETY_INTERLOCK");
+        (void)IO_Write(IO_FAULT_LED, GPIO_PIN_SET);
+        SignalAlert();
+        UDP_Manager_SendStatus("SAFETY_LATCHED:POWER_CYCLE_REQUIRED");
+        UDP_Manager_SendV1Fault(ROBOT_V1_FAULT_SAFETY_INTERLOCK,
+                                ROBOT_V1_FAULT_SOURCE_SAFETY,
+                                v1_last_sequence, HAL_GetTick());
+    }
+}
 
 static uint8_t QueueDeferredActuator(const Robot_ProtocolV1Packet *packet)
 {
@@ -420,7 +476,9 @@ static void SendTelemetryV1(uint32_t now, const int32_t counts[4])
     snapshot.safety_flags = (uint16_t)((motion_active ? 1U : 0U) |
                               (watchdog_stopped ? 2U : 0U) |
                               ((Stepper_IsMotionActive() != 0U) ? 4U : 0U) |
-                              ((IO_Read(IO_FAULT_LED) == GPIO_PIN_SET) ? 8U : 0U));
+                              ((IO_Read(IO_FAULT_LED) == GPIO_PIN_SET) ? 8U : 0U) |
+                              ((Safety_ManagerIsMotionPermitted(&safety_manager) == 0U) ?
+                               16U : 0U));
     snapshot.validity_flags = ROBOT_V1_TEL_VALID_ENCODERS |
                               ROBOT_V1_TEL_VALID_STEPPER_LIMITS;
     if (v1_sequence_initialized != 0U)
@@ -503,6 +561,16 @@ void RobotApp_Init(void)
 {
     IO_Manager_Init();
     Actuator_Init();
+    Safety_ManagerInit(&safety_manager);
+    safety_stop_applied = 0U;
+#if SAFETY_IO_COMMISSIONED
+    Safety_Inputs safety_inputs;
+    safety_inputs = Safety_ReadInputs();
+    /* A power cycle is the only reset path until a dedicated physical reset
+     * input and its wiring are commissioned. Reset succeeds only if every
+     * feedback channel is at its measured safe level. */
+    (void)Safety_ManagerReset(&safety_manager, &safety_inputs, 1U);
+#endif
     Encoder_Init();
     encoder_watch_active = 0U;
     encoder_fault_latched = 0U;
@@ -519,6 +587,7 @@ void RobotApp_Init(void)
     (void)IO_Write(IO_STATUS_LED1, GPIO_PIN_RESET);
     (void)IO_Write(IO_FAULT_LED, GPIO_PIN_RESET);
     (void)IO_Write(IO_BUZZER, GPIO_PIN_RESET);
+    SafetyManager_Task();
 }
 
 static uint8_t QueueControlItem(const uint8_t *data,
@@ -714,6 +783,14 @@ static uint8_t DispatchActuatorCommand(Robot_TextCommand cmd)
 static uint16_t ExecuteV1Command(const Robot_ProtocolV1Packet *packet)
 {
     Robot_MotionV1Command command;
+
+    if ((packet == NULL) ||
+        ((packet->command_id != ROBOT_V1_CMD_STOP) &&
+         (Safety_ManagerIsMotionPermitted(&safety_manager) == 0U)))
+    {
+        return (packet != NULL) ? ROBOT_V1_ACK_SAFETY_STOP :
+                                  ROBOT_V1_ACK_BAD_VALUE;
+    }
 
     switch (packet->command_id)
     {
@@ -959,7 +1036,12 @@ static void ProcessProtocolV1Control(const ControlQueueItem *item)
 
     /* A lost UDP datagram is not a firmware fault. Serialize direct valve
      * commands so button taps during an active cylinder stroke are retained. */
-    if ((packet.command_id == ROBOT_V1_CMD_ACTUATOR) &&
+    if ((packet.command_id != ROBOT_V1_CMD_STOP) &&
+        (Safety_ManagerIsMotionPermitted(&safety_manager) == 0U))
+    {
+        result = ROBOT_V1_ACK_SAFETY_STOP;
+    }
+    else if ((packet.command_id == ROBOT_V1_CMD_ACTUATOR) &&
         (EarthStack_IsActive() == 0U) &&
         ((Actuator_IsBusy() != 0U) || (deferred_actuator_count != 0U)))
     {
@@ -1000,6 +1082,11 @@ static void ProcessControl(const ControlQueueItem *item)
     if (item->type == CONTROL_ITEM_SERVO)
     {
         uint8_t angle_deg;
+        if (Safety_ManagerIsMotionPermitted(&safety_manager) == 0U)
+        {
+            UDP_Manager_SendStatus("SERVO_REJECTED:SAFETY_INTERLOCK");
+            return;
+        }
         if (EarthStack_IsActive() != 0U)
         {
             UDP_Manager_SendStatus("COMMAND_REJECTED:EARTH_STACK_ACTIVE");
@@ -1025,6 +1112,12 @@ static void ProcessControl(const ControlQueueItem *item)
     if (text_command == ROBOT_CMD_STOP)
     {
         SendMotionStop("STOP_APPLIED");
+        return;
+    }
+
+    if (Safety_ManagerIsMotionPermitted(&safety_manager) == 0U)
+    {
+        UDP_Manager_SendStatus("COMMAND_REJECTED:SAFETY_INTERLOCK");
         return;
     }
 
@@ -1149,6 +1242,8 @@ void RobotApp_Task(void)
     uint32_t now = HAL_GetTick();
     int32_t counts[ENCODER_COUNT];
     uint32_t i;
+
+    SafetyManager_Task();
 
     if (control_queue_count > 0U)
     {
