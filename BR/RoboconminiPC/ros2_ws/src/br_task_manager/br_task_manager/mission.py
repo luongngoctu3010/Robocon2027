@@ -16,13 +16,11 @@ class State(str, Enum):
     STAGE_EARTH_L1 = "STAGE_EARTH_L1"
     NAVIGATE_TOWER1 = "NAVIGATE_TOWER1"
     BUILD_TOWER1 = "BUILD_TOWER1"
-    NAVIGATE_LEVEL_TRANSITION_L1 = "NAVIGATE_STAIRS_L1"
-    NAVIGATE_STAIRS_L1 = "NAVIGATE_STAIRS_L1"  # legacy alias for recovery payloads
+    NAVIGATE_STAIRS_L1 = "NAVIGATE_STAIRS_L1"
     CLIMB_TO_L2 = "CLIMB_TO_L2"
     NAVIGATE_EARTH_STAGE_L2 = "NAVIGATE_EARTH_STAGE_L2"
     STAGE_EARTH_L2 = "STAGE_EARTH_L2"
-    NAVIGATE_LEVEL_TRANSITION_L2 = "NAVIGATE_STAIRS_L2"
-    NAVIGATE_STAIRS_L2 = "NAVIGATE_STAIRS_L2"  # legacy alias for recovery payloads
+    NAVIGATE_STAIRS_L2 = "NAVIGATE_STAIRS_L2"
     DESCEND_TO_L1 = "DESCEND_TO_L1"
     NAVIGATE_TOWER2 = "NAVIGATE_TOWER2"
     BUILD_TOWER2 = "BUILD_TOWER2"
@@ -31,6 +29,12 @@ class State(str, Enum):
     RECEIVE_MUSTIKA = "RECEIVE_MUSTIKA"
     NAVIGATE_CENTRAL_PILLAR = "NAVIGATE_CENTRAL_PILLAR"
     PLACE_MUSTIKA = "PLACE_MUSTIKA"
+    NAVIGATE_POST_MUSTIKA_TRANSFER = "NAVIGATE_POST_MUSTIKA_TRANSFER"
+    RECEIVE_POST_MUSTIKA_EARTH = "RECEIVE_POST_MUSTIKA_EARTH"
+    NAVIGATE_POST_MUSTIKA_SPOT = "NAVIGATE_POST_MUSTIKA_SPOT"
+    BUILD_POST_MUSTIKA_TOWER = "BUILD_POST_MUSTIKA_TOWER"
+    RECEIVE_POST_MUSTIKA_SKY = "RECEIVE_POST_MUSTIKA_SKY"
+    POST_MUSTIKA_WAITING_FOR_SPOTS = "POST_MUSTIKA_WAITING_FOR_SPOTS"
     MISSION_COMPLETE = "MISSION_COMPLETE"
     MATCH_ENDED = "MATCH_ENDED"
     ERROR = "ERROR"
@@ -44,13 +48,18 @@ DEFAULT_TIMEOUTS = {
     State.RECEIVE_BLOCKS: 20.0,
     State.NAVIGATE_EARTH_STAGE_L1: 30.0, State.STAGE_EARTH_L1: 20.0,
     State.NAVIGATE_TOWER1: 30.0, State.BUILD_TOWER1: 30.0,
-    State.NAVIGATE_LEVEL_TRANSITION_L1: 45.0, State.CLIMB_TO_L2: 60.0,
+    State.NAVIGATE_STAIRS_L1: 45.0, State.CLIMB_TO_L2: 60.0,
     State.NAVIGATE_EARTH_STAGE_L2: 60.0, State.STAGE_EARTH_L2: 25.0,
-    State.NAVIGATE_LEVEL_TRANSITION_L2: 45.0, State.DESCEND_TO_L1: 60.0,
+    State.NAVIGATE_STAIRS_L2: 45.0, State.DESCEND_TO_L1: 60.0,
     State.NAVIGATE_TOWER2: 60.0, State.BUILD_TOWER2: 30.0,
     State.CHECK_SANCTUARY: 10.0, State.WAIT_MUSTIKA: 180.0,
     State.RECEIVE_MUSTIKA: 20.0, State.NAVIGATE_CENTRAL_PILLAR: 30.0,
     State.PLACE_MUSTIKA: 20.0,
+    State.NAVIGATE_POST_MUSTIKA_TRANSFER: 60.0,
+    State.RECEIVE_POST_MUSTIKA_EARTH: 30.0,
+    State.NAVIGATE_POST_MUSTIKA_SPOT: 60.0,
+    State.BUILD_POST_MUSTIKA_TOWER: 60.0,
+    State.RECEIVE_POST_MUSTIKA_SKY: 30.0,
 }
 
 
@@ -76,6 +85,9 @@ class MissionMachine:
     last_error: str = ""
     l2_destination: str = ""
     l1_destination: str = ""
+    post_mustika_spot_index: int = 0
+    post_mustika_next_pick: str = "earth_base"
+    post_mustika_spot_count: int = 0
 
     def start(self, now: float = 0.0) -> list[dict[str, Any]]:
         if self.state != State.BOOT:
@@ -118,9 +130,11 @@ class MissionMachine:
             if self.state in (State.NAVIGATE_RAMP_ENTRY, State.NAVIGATE_TRANSFER,
                               State.NAVIGATE_EARTH_STAGE_L1, State.NAVIGATE_TOWER1,
                               State.NAVIGATE_EARTH_STAGE_L2,
-                              State.NAVIGATE_LEVEL_TRANSITION_L1, State.NAVIGATE_LEVEL_TRANSITION_L2,
+                              State.NAVIGATE_STAIRS_L1, State.NAVIGATE_STAIRS_L2,
                               State.NAVIGATE_TOWER2, State.NAVIGATE_CENTRAL_PILLAR,
-                              State.WAIT_MUSTIKA):
+                              State.WAIT_MUSTIKA, State.NAVIGATE_POST_MUSTIKA_TRANSFER,
+                              State.NAVIGATE_POST_MUSTIKA_SPOT,
+                              State.NAVIGATE_POST_MUSTIKA_SPOT):
                 reason = event.get("reason", "unspecified navigation failure")
                 return self._error("navigation failed: " + str(reason), now)
             return []
@@ -152,13 +166,13 @@ class MissionMachine:
                 return self._error("L1 staged Earth does not match transfer round 1", now)
             self.earth_staged_l1 = True
             return self._transition(State.NAVIGATE_TRANSFER, now, "descend_or_return_transfer_for_round2")
-        elif self.state == State.NAVIGATE_LEVEL_TRANSITION_L1 and name in ("ARRIVED_LEVEL_TRANSITION_L1", "ARRIVED_STAIRS_L1"):
+        elif self.state == State.NAVIGATE_STAIRS_L1 and name == "ARRIVED_STAIRS_L1":
             actions = {"earth_stage": "climb_to_l2_for_earth_stage",
                        "tower2": "climb_to_l2_for_tower2",
                        "central_pillar": "climb_to_l2_for_mustika"}
             action = actions.get(self.l2_destination)
             if action is None:
-                return self._error("L1 transition point reached without a valid L2 destination", now)
+                return self._error("L1 stairs reached without a valid L2 destination", now)
             return self._transition(State.CLIMB_TO_L2, now, action)
         elif self.state == State.CLIMB_TO_L2 and name == "L2_REACHED":
             if self.l2_destination == "earth_stage":
@@ -168,18 +182,22 @@ class MissionMachine:
             if self.l2_destination == "central_pillar":
                 return self._transition(State.NAVIGATE_CENTRAL_PILLAR, now, "navigate_l2_central_pillar")
             return self._error("L2 reached without a valid destination", now)
-        elif self.state == State.NAVIGATE_LEVEL_TRANSITION_L2 and name in ("ARRIVED_LEVEL_TRANSITION_L2", "ARRIVED_STAIRS_L2"):
+        elif self.state == State.NAVIGATE_STAIRS_L2 and name == "ARRIVED_STAIRS_L2":
             actions = {"round4": "descend_to_l1_for_round4",
-                       "mustika": "descend_to_l1_for_mustika"}
+                       "mustika": "descend_to_l1_for_mustika",
+                       "post_mustika_transfer": "descend_to_l1_for_post_mustika_transfer"}
             action = actions.get(self.l1_destination)
             if action is None:
-                return self._error("L2 transition point reached without a valid L1 destination", now)
+                return self._error("L2 stairs reached without a valid L1 destination", now)
             return self._transition(State.DESCEND_TO_L1, now, action)
         elif self.state == State.DESCEND_TO_L1 and name == "L1_REACHED":
             if self.l1_destination == "round4":
                 return self._transition(State.NAVIGATE_TRANSFER, now, "navigate_transfer_for_round4")
             if self.l1_destination == "mustika":
                 return self._transition(State.WAIT_MUSTIKA, now, "navigate_transfer_and_wait_for_tr_handover")
+            if self.l1_destination == "post_mustika_transfer":
+                return self._transition(State.NAVIGATE_POST_MUSTIKA_TRANSFER, now,
+                                        "navigate_transfer_for_post_mustika_earth")
             return self._error("L1 reached without a valid return route", now)
         elif self.state == State.NAVIGATE_EARTH_STAGE_L2 and name == "ARRIVED_EARTH_STAGE_L2":
             return self._transition(State.STAGE_EARTH_L2, now, "stage_earth_at_l2")
@@ -188,7 +206,7 @@ class MissionMachine:
                 return self._error("L2 staged Earth does not match transfer round 3", now)
             self.earth_staged_l2 = True
             self.l1_destination = "round4"
-            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L2, now, "navigate_level_transition_l2")
+            return self._transition(State.NAVIGATE_STAIRS_L2, now, "navigate_stairs_l2")
         elif self.state == State.NAVIGATE_TOWER1 and name == "ARRIVED_TOWER1":
             self.build_step = 0
             return self._transition(State.BUILD_TOWER1, now, "build_tower1_next_layer")
@@ -242,7 +260,7 @@ class MissionMachine:
                 return self._error("Sanctuary requires two standing Complete Towers, one in Shared Area, with BR tower proofs", now)
             self.sanctuary_achieved = True
             self.l1_destination = "mustika"
-            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L2, now, "navigate_level_transition_l2")
+            return self._transition(State.NAVIGATE_STAIRS_L2, now, "navigate_stairs_l2")
         elif self.state == State.WAIT_MUSTIKA and name == "MUSTIKA_HANDOVER_READY":
             return self._transition(State.RECEIVE_MUSTIKA, now, "support_mustika_for_direct_handover")
         elif self.state == State.RECEIVE_MUSTIKA and name == "MUSTIKA_SECURED":
@@ -252,14 +270,75 @@ class MissionMachine:
                 return self._error("Mustika handover not confirmed stable", now)
             self.mustika_carried = True
             self.l2_destination = "central_pillar"
-            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L1, now, "navigate_level_transition_l1")
+            return self._transition(State.NAVIGATE_STAIRS_L1, now, "navigate_stairs_l1")
+        elif self.state == State.NAVIGATE_POST_MUSTIKA_TRANSFER and name == "ARRIVED_TRANSFER":
+            if self.post_mustika_next_pick == "earth_sky":
+                return self._transition(State.RECEIVE_POST_MUSTIKA_SKY, now,
+                                        "wait_post_mustika_earth_sky_handover")
+            return self._transition(State.RECEIVE_POST_MUSTIKA_EARTH, now,
+                                    "wait_post_mustika_earth_handover")
+        elif self.state in (State.RECEIVE_POST_MUSTIKA_EARTH, State.RECEIVE_POST_MUSTIKA_SKY) and name == "BLOCKS_SECURED":
+            if self.state == State.RECEIVE_POST_MUSTIKA_SKY:
+                if (event.get("earth"), event.get("sky")) != (1, 1) or self.earth_carried or self.sky_carried:
+                    return self._error("second pickup for a post-Mustika tower requires one Earth and one Sky", now)
+                self.earth_carried = 1
+                self.sky_carried = 1
+                return self._transition(State.NAVIGATE_POST_MUSTIKA_SPOT, now,
+                                        f"navigate_extra_tower_spot_{self.post_mustika_spot_index}",
+                                        spot_index=self.post_mustika_spot_index)
+            if (event.get("earth"), event.get("sky")) != (1, 0) or self.earth_carried or self.sky_carried:
+                return self._error("first pickup for a post-Mustika tower requires one Earth only", now)
+            self.earth_carried = 1
+            return self._transition(State.NAVIGATE_POST_MUSTIKA_SPOT, now,
+                                    f"navigate_extra_tower_spot_{self.post_mustika_spot_index}",
+                                    spot_index=self.post_mustika_spot_index)
+        elif self.state == State.NAVIGATE_POST_MUSTIKA_SPOT and name == "ARRIVED_POST_MUSTIKA_SPOT":
+            if event.get("spot_index") != self.post_mustika_spot_index:
+                return self._error("arrival spot index does not match next empty Building Spot", now)
+            action = ("place_post_mustika_earth_middle" if self.build_step == 1
+                      else "place_post_mustika_earth_base")
+            return self._transition(State.BUILD_POST_MUSTIKA_TOWER, now, action,
+                                    spot_index=self.post_mustika_spot_index)
+        elif self.state == State.BUILD_POST_MUSTIKA_TOWER:
+            if name == "POST_MUSTIKA_EARTH_BASE_PLACED":
+                if self.build_step != 0 or self.earth_carried != 1 or self.sky_carried:
+                    return self._error("post-Mustika Earth base requires the single Earth gripper", now)
+                self._consume(earth=1)
+                self.build_step = 1
+                self.post_mustika_next_pick = "earth_sky"
+                return self._transition(State.NAVIGATE_POST_MUSTIKA_TRANSFER, now,
+                                        "navigate_transfer_for_post_mustika_earth_sky")
+            if name == "POST_MUSTIKA_EARTH_MIDDLE_PLACED":
+                if self.build_step != 1 or self.earth_carried != 1 or self.sky_carried != 1:
+                    return self._error("post-Mustika middle Earth requires one Earth and one Sky carried", now)
+                if not self._consume(earth=1):
+                    return self._error("post-Mustika Earth middle missing", now)
+                self.build_step = 2
+                return [{"action": "place_post_mustika_sky", "state": self.state.value,
+                         "spot_index": self.post_mustika_spot_index}]
+        elif self.state == State.BUILD_POST_MUSTIKA_TOWER and name == "POST_MUSTIKA_TOWER_COMPLETE":
+            if self.build_step != 2 or not self._consume(sky=1):
+                return self._error("post-Mustika Sky completion requires the carried Sky after both Earth blocks", now)
+            self.post_mustika_spot_index += 1
+            self.post_mustika_next_pick = "earth_base"
+            self.build_step = 0
+            if self.post_mustika_spot_index >= self.post_mustika_spot_count:
+                return self._transition(State.POST_MUSTIKA_WAITING_FOR_SPOTS, now,
+                                        "wait_for_match_end_after_all_configured_spots_used")
+            return self._transition(State.NAVIGATE_POST_MUSTIKA_TRANSFER, now,
+                                    "navigate_transfer_for_post_mustika_earth",
+                                    next_spot_index=self.post_mustika_spot_index)
         elif self.state == State.NAVIGATE_CENTRAL_PILLAR and name == "ARRIVED_CENTRAL_PILLAR":
             return self._transition(State.PLACE_MUSTIKA, now, "place_mustika")
         elif self.state == State.PLACE_MUSTIKA and name == "MUSTIKA_ENSHRINED":
             if not self.mustika_carried or event.get("stable_in_receptacle") is not True:
                 return self._error("Mustika not confirmed stable in Central Pillar receptacle", now)
             self.mustika_carried = False
-            return self._transition(State.MISSION_COMPLETE, now, "mission_complete_continue_safe_until_match_end")
+            self.post_mustika_spot_index = 0
+            self.post_mustika_next_pick = "earth_base"
+            self.build_step = 0
+            self.l1_destination = "post_mustika_transfer"
+            return self._transition(State.NAVIGATE_STAIRS_L2, now, "navigate_stairs_l2")
         return []
 
     def tick(self, now: float) -> list[dict[str, Any]]:
@@ -294,11 +373,11 @@ class MissionMachine:
             return self._transition(State.NAVIGATE_TOWER1, now, "navigate_tower1")
         if self.transfer_round == 3:
             self.l2_destination = "earth_stage"
-            return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L1, now, "navigate_level_transition_l1")
+            return self._transition(State.NAVIGATE_STAIRS_L1, now, "navigate_stairs_l1")
         if not self.earth_staged_l2 or not self.tower1_complete:
             return self._error("round 4 requires staged L2 Earth and complete Tower 1", now)
         self.l2_destination = "tower2"
-        return self._transition(State.NAVIGATE_LEVEL_TRANSITION_L1, now, "navigate_level_transition_l1")
+        return self._transition(State.NAVIGATE_STAIRS_L1, now, "navigate_stairs_l1")
 
     def _consume(self, earth: int = 0, sky: int = 0) -> bool:
         if self.earth_carried < earth or self.sky_carried < sky:
@@ -338,9 +417,9 @@ class MissionMachine:
                 (staged_l1 and round_no != 1) or (staged_l2 and round_no != 3) or
                 (staged_l1 and t1done) or (staged_l2 and not t1done) or
                 (staged_l2 and t2base) or
-                (resume_state in (State.NAVIGATE_LEVEL_TRANSITION_L1, State.CLIMB_TO_L2) and
+                (resume_state in (State.NAVIGATE_STAIRS_L1, State.CLIMB_TO_L2) and
                  l2_destination not in ("earth_stage", "tower2", "central_pillar")) or
-                (resume_state in (State.NAVIGATE_LEVEL_TRANSITION_L2, State.DESCEND_TO_L1) and
+                (resume_state in (State.NAVIGATE_STAIRS_L2, State.DESCEND_TO_L1) and
                  l1_destination not in ("round4", "mustika"))):
 
             return []

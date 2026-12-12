@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#define OBJECT_CONFIRM_SAMPLE_MS 20U
+#define OBJECT_CONFIRM_REQUIRED_SAMPLES 3U
+#define OBJECT_CONFIRM_TIMEOUT_MS 500U
+
 typedef struct
 {
     IO_Signal grip_home;
@@ -15,6 +19,7 @@ typedef struct
     IO_Signal grip_b;
     IO_Signal lift_a;
     IO_Signal lift_b;
+    IO_Signal object_present;
     const char *name;
 } Actuator_Piece;
 
@@ -25,6 +30,7 @@ typedef enum
     PHASE_LIFT_UP,
     PHASE_LIFT_DOWN,
     PHASE_GRIP_OPEN,
+    PHASE_OBJECT_VERIFY,
     PHASE_DIRECT_MOVE
 } Actuator_Phase;
 
@@ -40,15 +46,18 @@ static const Actuator_Piece pieces[] = {
     {IO_EARTH_GRIP_HOME, IO_EARTH_GRIP_EXTEND,
      IO_EARTH_LIFT_HOME, IO_EARTH_LIFT_EXTEND,
      IO_EARTH_GRIP_COIL_A, IO_EARTH_GRIP_COIL_B,
-     IO_EARTH_LIFT_COIL_A, IO_EARTH_LIFT_COIL_B, "EARTH"},
+     IO_EARTH_LIFT_COIL_A, IO_EARTH_LIFT_COIL_B,
+     IO_EARTH_OBJECT_PRESENT, "EARTH"},
     {IO_SKY_GRIP_HOME, IO_SKY_GRIP_EXTEND,
      IO_SKY_LIFT_HOME, IO_SKY_LIFT_EXTEND,
      IO_SKY_GRIP_COIL_A, IO_SKY_GRIP_COIL_B,
-     IO_SKY_LIFT_COIL_A, IO_SKY_LIFT_COIL_B, "SKY"},
+     IO_SKY_LIFT_COIL_A, IO_SKY_LIFT_COIL_B,
+     IO_SKY_OBJECT_PRESENT, "SKY"},
     {IO_MUSTIKA_GRIP_HOME, IO_MUSTIKA_GRIP_EXTEND,
      IO_MUSTIKA_LIFT_HOME, IO_MUSTIKA_LIFT_EXTEND,
      IO_MUSTIKA_GRIP_COIL_A, IO_MUSTIKA_GRIP_COIL_B,
-     IO_MUSTIKA_LIFT_COIL_A, IO_MUSTIKA_LIFT_COIL_B, "MUSTIKA"}
+     IO_MUSTIKA_LIFT_COIL_A, IO_MUSTIKA_LIFT_COIL_B,
+     IO_MUSTIKA_OBJECT_PRESENT, "MUSTIKA"}
 };
 
 /* Valve IDs follow Earth grip/lift, Sky grip/lift, then Mustika grip/lift. */
@@ -71,12 +80,23 @@ static Actuator_Phase phase;
 static const Actuator_Piece *active_piece;
 static uint32_t phase_started_ms;
 static uint8_t drop_operation;
+/* 0: lower then open; 1: open then lower; 2: open and leave lift extended. */
+static uint8_t release_mode;
 static uint8_t fault_latched;
 static uint8_t direct_valve_index;
 static uint8_t direct_valve_extend;
 static uint16_t stroke_timeout_ms;
+static uint32_t object_sample_tick;
+static uint16_t object_present_samples;
 static char pending_status[48];
 static char reported_status[48];
+static const char *completion_name;
+
+/* NO switch wired to GND with pull-up: low means the piece is present. */
+static uint8_t ObjectPresent(IO_Signal signal)
+{
+    return (uint8_t)(IO_Read(signal) == GPIO_PIN_RESET);
+}
 
 static uint8_t LimitActive(IO_Signal signal)
 {
@@ -113,6 +133,8 @@ static void LatchFault(const char *reason)
     AllValvesOff();
     phase = PHASE_IDLE;
     active_piece = NULL;
+    completion_name = NULL;
+    release_mode = 0U;
     fault_latched = 1U;
     SetStatus(reason);
 }
@@ -128,26 +150,31 @@ static void SetCompletionStatus(void)
     }
     {
         size_t j = 0U;
-        while ((active_piece->name[j] != '\0') && (i < sizeof(pending_status) - 1U))
-            pending_status[i++] = active_piece->name[j++];
+        const char *name = (completion_name != NULL) ? completion_name : active_piece->name;
+        while ((name[j] != '\0') && (i < sizeof(pending_status) - 1U))
+            pending_status[i++] = name[j++];
     }
     pending_status[i] = '\0';
 }
 
-static Actuator_StartResult Start(const Actuator_Piece *piece, uint8_t drop)
+static Actuator_StartResult Start(const Actuator_Piece *piece, uint8_t drop,
+                                  uint8_t mode, const char *status_name)
 {
     if (fault_latched != 0U) return ACTUATOR_START_LATCHED_FAULT;
     if (phase != PHASE_IDLE) return ACTUATOR_START_BUSY;
 #if (PNEUMATIC_IO_COMMISSIONED == 0U)
     (void)piece;
     (void)drop;
+    (void)mode;
+    (void)status_name;
     return ACTUATOR_START_NOT_COMMISSIONED;
 #else
     if ((piece == NULL) ||
         (IO_IsValid(piece->grip_home) == 0U) ||
         (IO_IsValid(piece->grip_out) == 0U) ||
         (IO_IsValid(piece->lift_home) == 0U) ||
-        (IO_IsValid(piece->lift_out) == 0U))
+        (IO_IsValid(piece->lift_out) == 0U) ||
+        (IO_IsValid(piece->object_present) == 0U))
     {
         return ACTUATOR_START_IO_ERROR;
     }
@@ -163,18 +190,21 @@ static Actuator_StartResult Start(const Actuator_Piece *piece, uint8_t drop)
          * extended. Dropping first lowers the lift, then releases the grip. */
         if ((LimitActive(piece->grip_home) == 0U) || (LimitActive(piece->lift_out) == 0U))
             return ACTUATOR_START_IO_ERROR;
-        phase = PHASE_LIFT_DOWN;
+        phase = (mode != 0U) ? PHASE_GRIP_OPEN : PHASE_LIFT_DOWN;
     }
     else
     {
-        /* Pick-up starts with the grip released and lift lowered. */
-        if ((LimitActive(piece->grip_out) == 0U) || (LimitActive(piece->lift_home) == 0U))
+        /* Pick-up starts with an empty gripper, released grip and lowered lift. */
+        if ((ObjectPresent(piece->object_present) != 0U) ||
+            (LimitActive(piece->grip_out) == 0U) || (LimitActive(piece->lift_home) == 0U))
             return ACTUATOR_START_IO_ERROR;
         phase = PHASE_GRIP_CLOSE;
     }
     AllValvesOff();
     active_piece = piece;
     drop_operation = drop;
+    release_mode = mode;
+    completion_name = (status_name != NULL) ? status_name : piece->name;
     stroke_timeout_ms = PNEUMATIC_STROKE_TIMEOUT_MS;
     phase_started_ms = HAL_GetTick();
     return ACTUATOR_START_OK;
@@ -231,11 +261,15 @@ void Actuator_Init(void)
 {
     phase = PHASE_IDLE;
     active_piece = NULL;
+    completion_name = NULL;
+    release_mode = 0U;
     drop_operation = 0U;
     fault_latched = 0U;
     direct_valve_index = 0U;
     direct_valve_extend = 0U;
     stroke_timeout_ms = PNEUMATIC_STROKE_TIMEOUT_MS;
+    object_sample_tick = 0U;
+    object_present_samples = 0U;
     pending_status[0] = '\0';
     reported_status[0] = '\0';
     AllValvesOff();
@@ -247,6 +281,8 @@ void Actuator_Abort(void)
     AllValvesOff();
     phase = PHASE_IDLE;
     active_piece = NULL;
+    completion_name = NULL;
+    release_mode = 0U;
     if (was_busy != 0U) SetStatus("ACT_ABORTED");
 }
 
@@ -292,6 +328,40 @@ void Actuator_Task(void)
         ((uint32_t)(HAL_GetTick() - phase_started_ms) >= stroke_timeout_ms))
     {
         LatchFault("ACT_FAULT:STROKE_TIMEOUT");
+        return;
+    }
+
+    if (phase == PHASE_OBJECT_VERIFY)
+    {
+        uint32_t now = HAL_GetTick();
+        if ((uint32_t)(now - object_sample_tick) < OBJECT_CONFIRM_SAMPLE_MS) return;
+        object_sample_tick = now;
+        if (ObjectPresent(active_piece->object_present) != 0U)
+        {
+            if (object_present_samples < OBJECT_CONFIRM_REQUIRED_SAMPLES)
+                ++object_present_samples;
+        }
+        else
+        {
+            object_present_samples = 0U;
+        }
+        if (object_present_samples >= OBJECT_CONFIRM_REQUIRED_SAMPLES)
+        {
+            SetCompletionStatus();
+            phase = PHASE_IDLE;
+            active_piece = NULL;
+            completion_name = NULL;
+            release_mode = 0U;
+        }
+        else if ((uint32_t)(now - phase_started_ms) >= OBJECT_CONFIRM_TIMEOUT_MS)
+        {
+            (void)snprintf(pending_status, sizeof(pending_status),
+                           "ACT_REJECTED:NO_%s_OBJECT", active_piece->name);
+            phase = PHASE_IDLE;
+            active_piece = NULL;
+            completion_name = NULL;
+            release_mode = 0U;
+        }
         return;
     }
 
@@ -348,12 +418,24 @@ void Actuator_Task(void)
             active_piece = NULL;
         }
         else if (phase == PHASE_GRIP_CLOSE) phase = PHASE_LIFT_UP;
-        else if (phase == PHASE_LIFT_DOWN) phase = PHASE_GRIP_OPEN;
+        else if (phase == PHASE_LIFT_UP)
+        {
+            phase = PHASE_OBJECT_VERIFY;
+            phase_started_ms = HAL_GetTick();
+            object_sample_tick = phase_started_ms - OBJECT_CONFIRM_SAMPLE_MS;
+            object_present_samples = 0U;
+        }
+        else if ((phase == PHASE_LIFT_DOWN) && (release_mode == 0U))
+            phase = PHASE_GRIP_OPEN;
+        else if ((phase == PHASE_GRIP_OPEN) && (release_mode == 1U))
+            phase = PHASE_LIFT_DOWN;
         else
         {
             SetCompletionStatus();
             phase = PHASE_IDLE;
             active_piece = NULL;
+            completion_name = NULL;
+            release_mode = 0U;
         }
         return;
     }
@@ -364,9 +446,15 @@ void Actuator_Task(void)
     }
 }
 
-Actuator_StartResult Actuator_GapEarth(void) { return Start(&pieces[0], 0U); }
-Actuator_StartResult Actuator_GapSky(void) { return Start(&pieces[1], 0U); }
-Actuator_StartResult Actuator_GapMustika(void) { return Start(&pieces[2], 0U); }
-Actuator_StartResult Actuator_ThaEarth(void) { return Start(&pieces[0], 1U); }
-Actuator_StartResult Actuator_ThaSky(void) { return Start(&pieces[1], 1U); }
-Actuator_StartResult Actuator_ThaMustika(void) { return Start(&pieces[2], 1U); }
+Actuator_StartResult Actuator_GapEarth(void) { return Start(&pieces[0], 0U, 0U, "GAP_EARTH"); }
+Actuator_StartResult Actuator_GapSky(void) { return Start(&pieces[1], 0U, 0U, "GAP_SKY"); }
+Actuator_StartResult Actuator_GapMustika(void) { return Start(&pieces[2], 0U, 0U, "GAP_MUSTIKA"); }
+Actuator_StartResult Actuator_ThaEarth(void) { return Start(&pieces[0], 1U, 0U, "THA_EARTH"); }
+Actuator_StartResult Actuator_ThaSky(void) { return Start(&pieces[1], 1U, 0U, "THA_SKY"); }
+Actuator_StartResult Actuator_ThaMustika(void) { return Start(&pieces[2], 1U, 0U, "THA_MUSTIKA"); }
+Actuator_StartResult Actuator_ThaSkyHigh(void) { return Start(&pieces[1], 1U, 2U, "THA_SKY_HIGH"); }
+Actuator_StartResult Actuator_ThaMustikaHigh(void) { return Start(&pieces[2], 1U, 1U, "THA_MUSTIKA_HIGH"); }
+Actuator_StartResult Actuator_HaSky(void)
+{
+    return Actuator_MoveValve(4U, 1U, PNEUMATIC_STROKE_TIMEOUT_MS);
+}

@@ -15,7 +15,8 @@ TELEMETRY_V1_SIZE = 49
 TELEMETRY_VALID = {"body_velocity": 1 << 0, "encoders": 1 << 1,
                    "range": 1 << 2, "imu_yaw": 1 << 3,
                    "cylinder_limits": 1 << 4, "stepper_limits": 1 << 5,
-                   "accepted_sequence": 1 << 6}
+                   "accepted_sequence": 1 << 6,
+                   "object_presence": 1 << 7}
 
 
 class MessageType(IntEnum):
@@ -218,14 +219,16 @@ def decode_telemetry_v1(payload: bytes) -> dict:
     if len(payload) != TELEMETRY_V1_SIZE:
         raise PacketError("telemetry v1 payload must be 49 bytes")
     uptime, accepted, state, safety, valid = struct.unpack_from("<IIHHH", payload)
-    if state > 3 or valid & ~0x7F or safety & ~0x0F:
+    if state > 3 or valid & ~0xFF or safety & ~0x1F:
         raise PacketError("reserved telemetry state/flags are set")
     body = struct.unpack_from("<iii", payload, 14)
     encoders = struct.unpack_from("<iiii", payload, 26)
     range_mm, yaw = struct.unpack_from("<HH", payload, 42)
-    cylinder_mask = struct.unpack_from("<H", payload, 46)[0]
+    packed_limit_mask = struct.unpack_from("<H", payload, 46)[0]
+    cylinder_mask = packed_limit_mask & 0x0FFF
+    object_mask = (packed_limit_mask >> 12) & 0x07
     stepper_mask = payload[48]
-    if cylinder_mask & 0xF000 or stepper_mask & 0xF0:
+    if packed_limit_mask & 0x8000 or stepper_mask & 0xF0:
         raise PacketError("telemetry limit mask out of range")
     return {
         "uptime_ms": uptime,
@@ -237,4 +240,5 @@ def decode_telemetry_v1(payload: bytes) -> dict:
         "imu_yaw_centideg": yaw if valid & TELEMETRY_VALID["imu_yaw"] else None,
         "cylinder_limit_mask": cylinder_mask if valid & TELEMETRY_VALID["cylinder_limits"] else None,
         "stepper_limit_mask": stepper_mask if valid & TELEMETRY_VALID["stepper_limits"] else None,
+        "object_presence_mask": object_mask if valid & TELEMETRY_VALID["object_presence"] else None,
     }

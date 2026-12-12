@@ -1,6 +1,7 @@
 """Translate BR mission navigation actions into Nav2 NavigateToPose goals."""
 import json
 import math
+import re
 
 import rclpy
 from action_msgs.msg import GoalStatus
@@ -22,8 +23,7 @@ class WaypointNavigator(Node):
         # a DOUBLE_ARRAY and later rejects valid [x, y, yaw] parameter values.
         for name in ("ramp_entry", "transfer", "tower1", "tower2",
                       "central_pillar", "l1_earth_staging", "l2_earth_staging",
-                      "level_transition_l1", "level_transition_l2",
-                      "stairs_l1", "stairs_l2"):
+                      "stairs_l1", "stairs_l2", *("extra_tower_spot_%d" % i for i in range(16))):
             self.declare_parameter("waypoint_" + name, Parameter.Type.DOUBLE_ARRAY)
         self.goal_client = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.event_pub = self.create_publisher(MissionEvent, "/br/task/event", 10)
@@ -112,7 +112,11 @@ class WaypointNavigator(Node):
             self.publish_failure(action_name, "Nav2 goal ended with status %d" % result.status)
             return
         if success_event is not None:
-            self.publish_event(success_event, {"action": action_name})
+            payload = {"action": action_name}
+            match = re.fullmatch(r"navigate_extra_tower_spot_(\d+)", action_name)
+            if match:
+                payload["spot_index"] = int(match.group(1))
+            self.publish_event(success_event, payload)
 
     def cancel_active_goal(self):
         self.goal_epoch += 1

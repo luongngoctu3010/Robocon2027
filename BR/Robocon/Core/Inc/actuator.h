@@ -38,6 +38,10 @@ Actuator_StartResult Actuator_GapMustika(void);
 Actuator_StartResult Actuator_ThaEarth(void);
 Actuator_StartResult Actuator_ThaSky(void);
 Actuator_StartResult Actuator_ThaMustika(void);
+/* Release while the piece lift is still extended, then retract the empty lift. */
+Actuator_StartResult Actuator_ThaSkyHigh(void);
+Actuator_StartResult Actuator_ThaMustikaHigh(void);
+Actuator_StartResult Actuator_HaSky(void);
 
 /* Logical valve IDs: 1 Earth grip, 2 Earth lift, 3 Sky grip, 4 Sky lift,
  * 5 Mustika grip, 6 Mustika lift. action: 1 retract with coil A,

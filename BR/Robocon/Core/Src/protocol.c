@@ -31,12 +31,13 @@ size_t Protocol_EncodeTelemetryV1(const Robot_TelemetryV1Snapshot *snapshot,
         (capacity < ROBOT_V1_TELEMETRY_PAYLOAD_SIZE) ||
         (snapshot->robot_state > 3U) ||
         ((snapshot->cylinder_limit_mask & 0xF000U) != 0U) ||
-        ((snapshot->stepper_limit_mask & 0xF0U) != 0U))
+        ((snapshot->stepper_limit_mask & 0xF0U) != 0U) ||
+        ((snapshot->object_presence_mask & 0xF8U) != 0U))
     {
         return 0U;
     }
 
-    validity = (uint16_t)(snapshot->validity_flags & 0x007FU);
+    validity = (uint16_t)(snapshot->validity_flags & 0x00FFU);
     memset(output, 0, ROBOT_V1_TELEMETRY_PAYLOAD_SIZE);
     WriteLE32(&output[0], snapshot->uptime_ms);
     if ((validity & ROBOT_V1_TEL_VALID_ACCEPTED_SEQ) != 0U)
@@ -70,7 +71,12 @@ size_t Protocol_EncodeTelemetryV1(const Robot_TelemetryV1Snapshot *snapshot,
     }
     if ((validity & ROBOT_V1_TEL_VALID_CYL_LIMITS) != 0U)
     {
-        WriteLE16(&output[46], snapshot->cylinder_limit_mask);
+        uint16_t packed_limits = (uint16_t)(snapshot->cylinder_limit_mask & 0x0FFFU);
+        if ((validity & ROBOT_V1_TEL_VALID_OBJECT_PRESENCE) != 0U)
+        {
+            packed_limits |= (uint16_t)((uint16_t)snapshot->object_presence_mask << 12);
+        }
+        WriteLE16(&output[46], packed_limits);
     }
     if ((validity & ROBOT_V1_TEL_VALID_STEPPER_LIMITS) != 0U)
     {
@@ -419,6 +425,9 @@ Robot_TextCommand Protocol_ParseTextCommand(const uint8_t *data, size_t length)
         {"THA_EARTH_STACK", ROBOT_CMD_THA_EARTH_STACK},
         {"THA_SKY", ROBOT_CMD_THA_SKY},
         {"THA_MUSTIKA", ROBOT_CMD_THA_MUSTIKA},
+        {"THA_SKY_HIGH", ROBOT_CMD_THA_SKY_HIGH},
+        {"THA_MUSTIKA_HIGH", ROBOT_CMD_THA_MUSTIKA_HIGH},
+        {"HA_SKY", ROBOT_CMD_HA_SKY},
         {"NANG_TRUOC", ROBOT_CMD_NANG_TRUOC},
         {"NANG_SAU", ROBOT_CMD_NANG_SAU},
         {"HA_TRUOC", ROBOT_CMD_HA_TRUOC},

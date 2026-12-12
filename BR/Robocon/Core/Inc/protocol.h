@@ -55,6 +55,7 @@ typedef enum
 #define ROBOT_V1_TEL_VALID_CYL_LIMITS    (1U << 4)
 #define ROBOT_V1_TEL_VALID_STEPPER_LIMITS (1U << 5)
 #define ROBOT_V1_TEL_VALID_ACCEPTED_SEQ  (1U << 6)
+#define ROBOT_V1_TEL_VALID_OBJECT_PRESENCE (1U << 7)
 
 typedef struct
 {
@@ -69,6 +70,8 @@ typedef struct
     uint16_t imu_yaw_centideg;
     uint16_t cylinder_limit_mask;
     uint8_t stepper_limit_mask;
+    /* bit 0 Earth, bit 1 Sky, bit 2 Mustika; packed into spare cylinder-mask bits. */
+    uint8_t object_presence_mask;
 } Robot_TelemetryV1Snapshot;
 
 size_t Protocol_EncodeTelemetryV1(const Robot_TelemetryV1Snapshot *snapshot,
@@ -140,6 +143,9 @@ typedef enum
     ROBOT_CMD_THA_EARTH_STACK,
     ROBOT_CMD_THA_SKY,
     ROBOT_CMD_THA_MUSTIKA,
+    ROBOT_CMD_THA_SKY_HIGH,
+    ROBOT_CMD_THA_MUSTIKA_HIGH,
+    ROBOT_CMD_HA_SKY,
     ROBOT_CMD_NANG_TRUOC,
     ROBOT_CMD_NANG_SAU,
     ROBOT_CMD_HA_TRUOC,

@@ -698,6 +698,12 @@ static void MX_GPIO_Init(void)
                         E_Stop_Feedback_2_Pin;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
   GPIO_InitStruct.Pin = Safety_Feedback_Pin;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  /* NO object switches close to GND when a piece is held; open = no piece. */
+  GPIO_InitStruct.Pin = Earth_Object_Sensor_Pin | Sky_Object_Sensor_Pin |
+                        Mustika_Object_Sensor_Pin;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
   GPIO_InitStruct.Pin = Hoverboard_Front_Fault_Pin |
                         Hoverboard_Rear_Fault_Pin;

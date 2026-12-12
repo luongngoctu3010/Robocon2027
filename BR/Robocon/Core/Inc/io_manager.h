@@ -36,7 +36,10 @@ typedef enum
     IO_LIFT2_TOP,
     IO_LIFT2_BOTTOM,
 
-
+    /* Normally-open-to-GND switches; pulled high when no piece is present. */
+    IO_EARTH_OBJECT_PRESENT,
+    IO_SKY_OBJECT_PRESENT,
+    IO_MUSTIKA_OBJECT_PRESENT,
 
     IO_HCSR04_ECHO,
     IO_ESTOP_FEEDBACK1,

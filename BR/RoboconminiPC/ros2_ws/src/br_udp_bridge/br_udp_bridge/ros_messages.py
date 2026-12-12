@@ -24,6 +24,8 @@ def telemetry_to_message(values, stamp, frame_id="br_base"):
     message.cylinder_limit_mask = values["cylinder_limit_mask"] or 0
     message.stepper_limits_valid = values["stepper_limit_mask"] is not None
     message.stepper_limit_mask = values["stepper_limit_mask"] or 0
+    message.object_presence_valid = values["object_presence_mask"] is not None
+    message.object_presence_mask = values["object_presence_mask"] or 0
     return message
 
 

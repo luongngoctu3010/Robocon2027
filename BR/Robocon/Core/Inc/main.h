@@ -74,6 +74,12 @@ void Error_Handler(void);
 #define E_Stop_Feedback_2_GPIO_Port GPIOC
 #define E_Stop_Feedback_1_Pin GPIO_PIN_14
 #define E_Stop_Feedback_1_GPIO_Port GPIOC
+#define Earth_Object_Sensor_Pin GPIO_PIN_8
+#define Earth_Object_Sensor_GPIO_Port GPIOA
+#define Sky_Object_Sensor_Pin GPIO_PIN_11
+#define Sky_Object_Sensor_GPIO_Port GPIOA
+#define Mustika_Object_Sensor_Pin GPIO_PIN_12
+#define Mustika_Object_Sensor_GPIO_Port GPIOA
 #define Earth_GRIP_HOME_Pin GPIO_PIN_14
 #define Earth_GRIP_HOME_GPIO_Port GPIOF
 #define Earth_GRIP_EXTEND_Pin GPIO_PIN_1

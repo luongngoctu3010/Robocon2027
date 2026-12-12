@@ -17,3 +17,5 @@ bool cylinder_limits_valid
 uint16 cylinder_limit_mask
 bool stepper_limits_valid
 uint8 stepper_limit_mask
+bool object_presence_valid
+uint8 object_presence_mask

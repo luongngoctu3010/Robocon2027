@@ -464,6 +464,7 @@ static void SendTelemetryV1(uint32_t now, const int32_t counts[4])
     uint8_t payload[ROBOT_V1_TELEMETRY_PAYLOAD_SIZE];
     uint16_t distance_cm;
     uint8_t stepper_mask = 0U;
+    uint16_t cylinder_mask = 0U;
     uint16_t imu_yaw;
 
     (void)memset(&snapshot, 0, sizeof(snapshot));
@@ -479,7 +480,9 @@ static void SendTelemetryV1(uint32_t now, const int32_t counts[4])
                               ((Safety_ManagerIsMotionPermitted(&safety_manager) == 0U) ?
                                16U : 0U));
     snapshot.validity_flags = ROBOT_V1_TEL_VALID_ENCODERS |
-                              ROBOT_V1_TEL_VALID_STEPPER_LIMITS;
+                              ROBOT_V1_TEL_VALID_CYL_LIMITS |
+                              ROBOT_V1_TEL_VALID_STEPPER_LIMITS |
+                              ROBOT_V1_TEL_VALID_OBJECT_PRESENCE;
     if (v1_sequence_initialized != 0U)
     {
         snapshot.validity_flags |= ROBOT_V1_TEL_VALID_ACCEPTED_SEQ;
@@ -498,11 +501,31 @@ static void SendTelemetryV1(uint32_t now, const int32_t counts[4])
         snapshot.range_mm = (uint16_t)(distance_cm * 10U);
         snapshot.validity_flags |= ROBOT_V1_TEL_VALID_RANGE;
     }
+    if (IO_Read(IO_EARTH_GRIP_HOME) == GPIO_PIN_SET) cylinder_mask |= (1U << 0);
+    if (IO_Read(IO_EARTH_GRIP_EXTEND) == GPIO_PIN_SET) cylinder_mask |= (1U << 1);
+    if (IO_Read(IO_EARTH_LIFT_HOME) == GPIO_PIN_SET) cylinder_mask |= (1U << 2);
+    if (IO_Read(IO_EARTH_LIFT_EXTEND) == GPIO_PIN_SET) cylinder_mask |= (1U << 3);
+    if (IO_Read(IO_SKY_GRIP_HOME) == GPIO_PIN_SET) cylinder_mask |= (1U << 4);
+    if (IO_Read(IO_SKY_GRIP_EXTEND) == GPIO_PIN_SET) cylinder_mask |= (1U << 5);
+    if (IO_Read(IO_SKY_LIFT_HOME) == GPIO_PIN_SET) cylinder_mask |= (1U << 6);
+    if (IO_Read(IO_SKY_LIFT_EXTEND) == GPIO_PIN_SET) cylinder_mask |= (1U << 7);
+    if (IO_Read(IO_MUSTIKA_GRIP_HOME) == GPIO_PIN_SET) cylinder_mask |= (1U << 8);
+    if (IO_Read(IO_MUSTIKA_GRIP_EXTEND) == GPIO_PIN_SET) cylinder_mask |= (1U << 9);
+    if (IO_Read(IO_MUSTIKA_LIFT_HOME) == GPIO_PIN_SET) cylinder_mask |= (1U << 10);
+    if (IO_Read(IO_MUSTIKA_LIFT_EXTEND) == GPIO_PIN_SET) cylinder_mask |= (1U << 11);
+    snapshot.cylinder_limit_mask = cylinder_mask;
+
     if (IO_Read(IO_LIFT1_TOP) == GPIO_PIN_SET) stepper_mask |= 1U;
     if (IO_Read(IO_LIFT1_BOTTOM) == GPIO_PIN_SET) stepper_mask |= 2U;
     if (IO_Read(IO_LIFT2_TOP) == GPIO_PIN_SET) stepper_mask |= 4U;
     if (IO_Read(IO_LIFT2_BOTTOM) == GPIO_PIN_SET) stepper_mask |= 8U;
     snapshot.stepper_limit_mask = stepper_mask;
+    if (IO_Read(IO_EARTH_OBJECT_PRESENT) == GPIO_PIN_RESET)
+        snapshot.object_presence_mask |= 1U;
+    if (IO_Read(IO_SKY_OBJECT_PRESENT) == GPIO_PIN_RESET)
+        snapshot.object_presence_mask |= 2U;
+    if (IO_Read(IO_MUSTIKA_OBJECT_PRESENT) == GPIO_PIN_RESET)
+        snapshot.object_presence_mask |= 4U;
 
     if (Protocol_EncodeTelemetryV1(&snapshot, payload, sizeof(payload)) == sizeof(payload))
     {
@@ -701,9 +724,27 @@ static uint8_t DispatchActuatorCommand(Robot_TextCommand cmd)
         {ROBOT_CMD_GAP_MUSTIKA, Actuator_GapMustika, "GAP_MUSTIKA"},
         {ROBOT_CMD_THA_EARTH,   Actuator_ThaEarth,   "THA_EARTH"},
         {ROBOT_CMD_THA_SKY,     Actuator_ThaSky,     "THA_SKY"},
-        {ROBOT_CMD_THA_MUSTIKA, Actuator_ThaMustika, "THA_MUSTIKA"}
+        {ROBOT_CMD_THA_MUSTIKA, Actuator_ThaMustika, "THA_MUSTIKA"},
+        {ROBOT_CMD_THA_SKY_HIGH, Actuator_ThaSkyHigh, "THA_SKY_HIGH"},
+        {ROBOT_CMD_THA_MUSTIKA_HIGH, Actuator_ThaMustikaHigh, "THA_MUSTIKA_HIGH"}
     };
     size_t i;
+
+    if (cmd == ROBOT_CMD_HA_SKY)
+    {
+        Actuator_StartResult result = Actuator_HaSky();
+        if (result == ACTUATOR_START_OK)
+            UDP_Manager_SendStatus("ACT_BUSY:HA_SKY");
+        else if (result == ACTUATOR_START_NOT_COMMISSIONED)
+            UDP_Manager_SendStatus("ACT_REJECTED:NOT_COMMISSIONED");
+        else if (result == ACTUATOR_START_BUSY)
+            UDP_Manager_SendStatus("ACT_REJECTED:BUSY");
+        else if (result == ACTUATOR_START_LATCHED_FAULT)
+            UDP_Manager_SendStatus("ACT_REJECTED:FAULT_LATCHED");
+        else
+            UDP_Manager_SendStatus("ACT_REJECTED:LIMIT_OR_IO");
+        return 1U;
+    }
 
     if (cmd == ROBOT_CMD_THA_EARTH_STACK)
     {

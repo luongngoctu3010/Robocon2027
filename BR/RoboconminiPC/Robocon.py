@@ -14,6 +14,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import math
 import socket
 import subprocess
 import sys
@@ -89,7 +90,7 @@ def resolve_openni_lib_dir(value: str | Path | None = None) -> Path | None:
 #   STM32:GAP_MUSTIKA              -> gui lenh gap Mustika qua UDP/5005
 #   STM32:THA_EARTH              -> tha Earth xuong nen; khong nang than
 #   STM32:THA_EARTH_STACK       -> nang than, tha Earth len Earth, ha than
-#   STM32:THA_SKY / THA_MUSTIKA -> tha vat; Sky duoc nang than trong mission
+#   STM32:THA_SKY_HIGH / THA_MUSTIKA_HIGH -> mo kep o do cao, sau do thu xy lanh nang
 #   STM32:NANG_THAN / LEO_CAU_THANG -> lenh stepper; chi dung sau khi commissioning
 #   WAIT:...                       -> cho vision/limit/feedback xac nhan, khong phai lenh UDP
 # ============================================================================
@@ -103,7 +104,7 @@ STRATEGY = [
     ("Quay ve Transfer", "NAV2:waypoint_transfer"),
     ("Quet va gap Earth thu 2, Sky thu 1", "WAIT:earth_red+sky_blue"),
     ("Dat Earth 2 len Earth 1: STM32 nang than den cong tac tren, tha Earth, ha than den cong tac duoi", "NAV2:waypoint_tower1+STM32:THA_EARTH_STACK"),
-    ("Nang than, dat Sky len hai Earth, xoay mat do len, ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
+    ("Nang than 400 mm, giu xy lanh Sky mo 300 mm, tha o cao 700 mm, Nav2 lui 30 cm, thu xy lanh Sky va ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY_HIGH+NAV2:retreat_sky_30cm+STM32:HA_SKY+HA_THAN"),
     ("Quay ve Transfer", "NAV2:waypoint_transfer"),
     ("Quet va gap Earth thu 3", "WAIT:earth_red"),
     ("Nav2 den chan cau thang L1, quet model stairs", "NAV2:waypoint_stairs_l1+WAIT:stairs"),
@@ -112,11 +113,15 @@ STRATEGY = [
     ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
     ("Quet va gap Earth thu 4, Sky thu 2", "WAIT:earth_red+sky_blue"),
     ("Leo L2, dat Earth 4 len Earth 3: nang than den cong tac tren, tha Earth, ha than den cong tac duoi", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+THA_EARTH_STACK"),
-    ("Nang than, dat Sky 2 len hai Earth, xoay mat do len, ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY+HA_THAN"),
+    ("Nang than 400 mm, giu xy lanh Sky mo 300 mm, tha o cao 700 mm, Nav2 lui 30 cm, thu xy lanh Sky va ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY_HIGH+NAV2:retreat_sky_30cm+STM32:HA_SKY+HA_THAN"),
     ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
     ("Quet va gap Mustika tai Transfer", "WAIT:mustika"),
     ("Nav2 toi cau thang L1, quet stairs va leo L2; den tru trung tam", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+NAV2:waypoint_central_pillar"),
-    ("Quet camera nhan dien tru, tha Mustika bang xy lanh Mustika, khong nang than", "WAIT:central_pillar+STM32:THA_MUSTIKA"),
+    ("Mustika dang cao 500 mm, xy lanh nang them len 800 mm, tha o do cao roi thu xy lanh; khong nang than", "WAIT:central_pillar+STM32:THA_MUSTIKA_HIGH"),
+    ("Sau Mustika, xuong L2 ve L1; tai spot moi nhan Earth thu nhat va dat lam de", "NAV2:waypoint_stairs_l2+STM32:XUONG+NAV2:waypoint_transfer+STM32:GAP_EARTH+NAV2:waypoint_extra_tower_spot_N+STM32:THA_EARTH"),
+    ("Quay lai Transfer; gap Earth thu hai va Sky dong thoi bang hai tay gap, tro lai spot", "NAV2:waypoint_transfer+STM32:GAP_EARTH+STM32:GAP_SKY+NAV2:waypoint_extra_tower_spot_N"),
+    ("Dat Earth thu hai len de, sau do dat Sky len cap Earth va lui 30 cm", "STM32:THA_EARTH_STACK+STM32:NANG_THAN+STM32:THA_SKY_HIGH+NAV2:retreat_sky_30cm"),
+    ("Lap lai voi spot tiep theo da do; khi het spot hoac het 180 giay thi dung an toan", "WAIT:post_mustika_loop"),
 ]
 
 # Cau hinh model dung cho preflight, tach khoi danh sach chien thuat.
@@ -283,6 +288,14 @@ def full_strategy_blockers(detector: MultiModelDetector | None = None) -> list[s
             unset = [key for key in required if len(parameters.get(key, [])) != 3]
             if unset:
                 blockers.append("Waypoint map-frame chua do: " + ", ".join(unset))
+            extra_count = 0
+            for index in range(16):
+                pose = parameters.get("waypoint_extra_tower_spot_%d" % index, [])
+                if len(pose) != 3:
+                    break
+                extra_count += 1
+            if extra_count == 0:
+                blockers.append("Chua do waypoint Building Spot trong khu tiep theo Mustika")
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             blockers.append(f"Khong doc duoc waypoint file: {exc}")
     if not BR_NAV2_PARAMS.is_file():
@@ -350,6 +363,10 @@ class FullMissionExecutorNode:
         import rclpy
         from cv_bridge import CvBridge
         from rclpy.node import Node
+        from rclpy.action import ActionClient
+        from action_msgs.msg import GoalStatus
+        from geometry_msgs.msg import PoseStamped
+        from nav2_msgs.action import NavigateToPose
         from sensor_msgs.msg import Image, LaserScan
         from std_msgs.msg import Bool, String, UInt8
         from tf2_ros import Buffer, TransformListener
@@ -366,6 +383,7 @@ class FullMissionExecutorNode:
                 self.action_forward_pub = self.create_publisher(MissionAction, "/br/task/action", 5)
                 self.enable_pub = self.create_publisher(Bool, "/br/enable", 5)
                 self.sky_servo_pub = self.create_publisher(UInt8, "/br/servo/sky/angle", 5)
+                self.retreat_client = ActionClient(self, NavigateToPose, "navigate_to_pose")
                 self.action_sub = self.create_subscription(MissionAction, "/br/task/action", self.on_action, 20)
                 self.state_sub = self.create_subscription(MissionState, "/br/task/state", self.on_state, 10)
                 self.telemetry_sub = self.create_subscription(RobotTelemetry, "/br/stm32/telemetry", self.on_telemetry, 20)
@@ -421,7 +439,7 @@ class FullMissionExecutorNode:
             def on_state(self, msg):
                 self.state = msg.state
                 self.round = int(msg.transfer_round)
-                if msg.state in ("ERROR", "EMERGENCY_STOP", "MATCH_ENDED", "MISSION_COMPLETE"):
+                if msg.state in ("ERROR", "EMERGENCY_STOP", "MATCH_ENDED"):
                     self.disable_motion()
 
             def on_telemetry(self, msg):
@@ -510,6 +528,81 @@ class FullMissionExecutorNode:
                                 "deadline": time.monotonic() + 3.0}
                 self.get_logger().info("Camera scan angle %d degrees" % angle)
 
+            def _retreat_sky_30cm(self, callback):
+                """Navigate 30 cm behind the current pose before retracting Sky/body."""
+                if self.pending is not None or not self.retreat_client.wait_for_server(timeout_sec=0.0):
+                    self.fail("Nav2 unavailable for the 30 cm Sky retreat")
+                    return
+                try:
+                    tf = self.tf_buffer.lookup_transform("map", "base_link", Time())
+                except Exception as exc:
+                    self.fail("cannot read map pose for Sky retreat: " + str(exc))
+                    return
+                tr = tf.transform.translation
+                q = tf.transform.rotation
+                yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                                 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+                goal = NavigateToPose.Goal()
+                goal.pose = PoseStamped()
+                goal.pose.header.frame_id = "map"
+                goal.pose.header.stamp = self.get_clock().now().to_msg()
+                goal.pose.pose.position.x = tr.x - 0.30 * math.cos(yaw)
+                goal.pose.pose.position.y = tr.y - 0.30 * math.sin(yaw)
+                goal.pose.pose.position.z = tr.z
+                goal.pose.pose.orientation = q
+                self.pending = {"expected": {"kind": "sky_retreat"},
+                                "deadline": time.monotonic() + 25.0}
+                future = self.retreat_client.send_goal_async(goal)
+
+                def goal_response(done):
+                    if self.failed or self.pending is None:
+                        return
+                    try:
+                        handle = done.result()
+                    except Exception as exc:
+                        self.fail("Sky retreat goal failed: " + str(exc))
+                        return
+                    if not handle.accepted:
+                        self.fail("Nav2 rejected the 30 cm Sky retreat")
+                        return
+                    result_future = handle.get_result_async()
+
+                    def goal_result(result_done):
+                        if self.failed or self.pending is None:
+                            return
+                        try:
+                            result = result_done.result()
+                        except Exception as exc:
+                            self.fail("Sky retreat result failed: " + str(exc))
+                            return
+                        if result.status != GoalStatus.STATUS_SUCCEEDED:
+                            self.fail("Nav2 did not complete the 30 cm Sky retreat")
+                            return
+                        self.pending = None
+                        callback()
+
+                    result_future.add_done_callback(goal_result)
+
+                future.add_done_callback(goal_response)
+
+            def _wait_for_object_presence(self, class_name, callback):
+                bits = {"earth_red": 0x01, "sky_blue": 0x02, "mustika": 0x04}
+                bit = bits.get(class_name)
+                if bit is None:
+                    self.fail("no possession switch mapping for " + str(class_name))
+                    return
+                self.waiting = {
+                    "label": class_name + " object-in-gripper switch",
+                    "vision": False,
+                    "predicate": lambda _: bool(
+                        self.telemetry and self.telemetry.object_presence_valid and
+                        (self.telemetry.object_presence_mask & bit)),
+                    "callback": callback,
+                    "deadline": time.monotonic() + 2.0,
+                }
+                self.scene_frames = 0
+                self.get_logger().info("Waiting for STM32 gripper switch: " + class_name)
+
             def _start_transfer_pick(self):
                 if not self.transfer_pick_queue:
                     self.publish_event("BLOCKS_SECURED", {
@@ -520,7 +613,8 @@ class FullMissionExecutorNode:
                     return any(d.cls_name == class_name and d.locked and
                                d.pose_src == "depth" for d in detections)
                 def pick():
-                    self._begin_commands([command], lambda: self._start_transfer_pick())
+                    self._begin_commands([command], lambda: self._wait_for_object_presence(
+                        class_name, self._start_transfer_pick))
                 self._scan_for_scene("transfer target " + class_name, visible, pick,
                                      timeout=20.0, target_classes=(class_name,))
 
@@ -573,7 +667,9 @@ class FullMissionExecutorNode:
                     except OSError as exc:
                         self.fail("UDP command send failed: " + str(exc))
                         return
-                    expected = "ACT_DONE:" + raw.decode("ascii")
+                    command_name = raw.decode("ascii")
+                    expected = ("ACT_DONE:VALVE_4_RETRACT" if command_name == "HA_SKY"
+                                else "ACT_DONE:" + command_name)
                 self.pending["expected"] = expected
                 timeout_seconds = 5.0 if isinstance(expected, dict) else 15.0
                 if not isinstance(expected, dict):
@@ -646,7 +742,8 @@ class FullMissionExecutorNode:
                 t = self.telemetry
                 now = time.monotonic()
                 if (t is None or now - self.last_telemetry > 0.30 or
-                        now - self.scan_stamp > 0.50 or not self.scan_valid):
+                        now - self.scan_stamp > 0.50 or not self.scan_valid or
+                        not t.object_presence_valid):
                     return False
                 # Validity masks must report fresh wheel, IMU and all limit inputs.
                 return bool(t.encoders_valid and t.imu_yaw_valid and
@@ -710,6 +807,14 @@ class FullMissionExecutorNode:
                 if name == "wait_direct_block_handover":
                     self._wait_for_block_handover()
                     return
+                if name in ("wait_post_mustika_earth_handover",
+                            "wait_post_mustika_earth_sky_handover"):
+                    expected = (1, 0) if name.endswith("earth_handover") else (1, 1)
+                    self._transfer_expected = expected
+                    self.transfer_pick_queue = ([ ("earth_red", "GAP_EARTH") ] * expected[0] +
+                                                [ ("sky_blue", "GAP_SKY") ] * expected[1])
+                    self._start_transfer_pick()
+                    return
                 if name in ("stage_earth_at_l1", "stage_earth_at_l2"):
                     event = "EARTH_STAGED_L1" if name.endswith("l1") else "EARTH_STAGED_L2"
                     def area_ready(dets):
@@ -729,36 +834,93 @@ class FullMissionExecutorNode:
                     self._publish_staged_base("TOWER2_EARTH_BASE_PLACED")
                     return
                 if name in ("place_tower1_earth_middle", "place_tower2_earth_middle"):
-                    event = "TOWER1_EARTH_MIDDLE_PLACED" if "tower1" in name else "TOWER2_EARTH_MIDDLE_PLACED"
-                    self._begin_commands(["THA_EARTH_STACK"],
-                                         lambda: self._confirm_earth_layers(2, lambda: self.publish_event(event)))
+                    tower1 = "tower1" in name
+                    event = "TOWER1_EARTH_MIDDLE_PLACED" if tower1 else "TOWER2_EARTH_MIDDLE_PLACED"
+                    base_number = 1 if tower1 else 3
+
+                    def place_on_recognized_base():
+                        self._begin_commands(["THA_EARTH_STACK"],
+                                             lambda: self._confirm_earth_layers(
+                                                 2, lambda: self.publish_event(event), base_number))
+
+                    self._scan_for_scene("recognize Earth #%d as stack base" % base_number,
+                                         lambda dets: any(d.cls_name == "earth_red" and d.locked and
+                                                          d.pose_src == "depth" and
+                                                          d.center_robot is not None for d in dets),
+                                         place_on_recognized_base, timeout=25.0,
+                                         target_classes=("earth_red",))
                     return
                 if name in ("place_tower1_sky", "place_tower2_sky"):
                     if SKY_RED_UP_ANGLE_DEG is None:
                         self.fail("Sky red-up servo angle is not calibrated")
                         return
                     event = "TOWER1_COMPLETE" if "tower1" in name else "TOWER2_COMPLETE"
-                    self._begin_commands(["NANG_THAN", ("sky_servo", SKY_RED_UP_ANGLE_DEG),
-                                          "THA_SKY", "HA_THAN"],
-                                         lambda: self._confirm_tower(lambda: self.publish_event(event)))
+
+                    def place_sky_after_pair_proof():
+                        def retreat_then_lower():
+                            self._retreat_sky_30cm(lambda: self._begin_commands(
+                                ["HA_SKY", "HA_THAN"],
+                                lambda: self._confirm_tower(lambda: self.publish_event(event))))
+                        self._begin_commands(["NANG_THAN", ("sky_servo", SKY_RED_UP_ANGLE_DEG),
+                                              "THA_SKY_HIGH"], retreat_then_lower)
+
+                    self._confirm_earth_layers(2, place_sky_after_pair_proof,
+                                               1 if "tower1" in name else 3)
                     return
                 if name == "verify_two_complete_towers_and_shared_area":
                     self._scan_for_scene("two complete towers incl. shared area", self._two_towers_visible,
                                          lambda: self.publish_event("SANCTUARY_VERIFIED", {
                                              "complete_towers": 2, "complete_tower_in_shared_area": True}),
                                          timeout=30.0,
-                                         target_classes=("earth_red", "sky_blue", "block_placement_area"))
+                                         target_classes=("earth_red", "sky_blue"))
                     return
                 if name == "support_mustika_for_direct_handover":
-                    self._begin_commands(["GAP_MUSTIKA"], lambda: self.publish_event(
-                        "MUSTIKA_SECURED", {"stable_grip": True}))
+                    self._begin_commands(["GAP_MUSTIKA"], lambda: self._wait_for_object_presence(
+                        "mustika", lambda: self.publish_event(
+                            "MUSTIKA_SECURED", {"stable_grip": True})))
+                    return
+                if name == "place_post_mustika_earth_base":
+                    def area_ready(dets):
+                        return any(d.cls_name == "block_placement_area" and d.locked for d in dets)
+                    def place_base():
+                        self._begin_commands(["THA_EARTH"], lambda: self._scan_for_scene(
+                            "Earth base placed at next empty Building Spot",
+                            lambda dets: self._object_in_area("earth_red", dets),
+                            lambda: self.publish_event("POST_MUSTIKA_EARTH_BASE_PLACED"),
+                            timeout=25.0, target_classes=("earth_red", "block_placement_area")))
+                    self._scan_for_scene("next empty Building Spot", area_ready, place_base,
+                                         timeout=25.0, target_classes=("block_placement_area",))
+                    return
+                if name == "place_post_mustika_earth_middle":
+                    spot = int(payload.get("spot_index", 0))
+                    self._begin_commands(["THA_EARTH_STACK"], lambda: self._confirm_earth_layers(
+                        2, lambda: self.publish_event("POST_MUSTIKA_EARTH_MIDDLE_PLACED"),
+                        100 + 2 * spot))
+                    return
+                if name == "wait_for_match_end_after_all_configured_spots_used":
+                    self.disable_motion()
+                    self.get_logger().info("All configured empty Building Spots are used; holding safe until 180 s.")
+                    return
+                if name == "place_post_mustika_sky":
+                    if SKY_RED_UP_ANGLE_DEG is None:
+                        self.fail("Sky red-up servo angle is not calibrated")
+                        return
+                    spot = int(payload.get("spot_index", 0))
+                    def finish_post_mustika_tower():
+                        def retreat_then_lower():
+                            self._retreat_sky_30cm(lambda: self._begin_commands(
+                                ["HA_SKY", "HA_THAN"], lambda: self._confirm_tower(
+                                    lambda: self.publish_event("POST_MUSTIKA_TOWER_COMPLETE"))))
+                        self._begin_commands(["NANG_THAN", ("sky_servo", SKY_RED_UP_ANGLE_DEG),
+                                              "THA_SKY_HIGH"], retreat_then_lower)
+                    self._confirm_earth_layers(2, finish_post_mustika_tower, 100 + 2 * spot)
                     return
                 if name == "place_mustika":
                     def pillar_visible(dets):
                         return any(d.cls_name == "central_pillar" and d.locked and
                                    d.pose_src == "depth" for d in dets)
                     def place_on_pillar():
-                        self._begin_commands(["THA_MUSTIKA"],
+                        self._begin_commands(["THA_MUSTIKA_HIGH"],
                                              lambda: self._scan_for_scene("Mustika stable in Central Pillar",
                                                  self._mustika_on_pillar,
                                                  lambda: self.publish_event("MUSTIKA_ENSHRINED",
@@ -775,15 +937,13 @@ class FullMissionExecutorNode:
                     self._scan_for_scene("stairs at L1", self._stairs_visible, start_climb,
                                          timeout=30.0, target_classes=("stairs",))
                     return
-                if name in ("descend_to_l1_for_round4", "descend_to_l1_for_mustika"):
+                if name in ("descend_to_l1_for_round4", "descend_to_l1_for_mustika",
+                            "descend_to_l1_for_post_mustika_transfer"):
                     def start_descent():
                         self._begin_commands(["XUONG"],
                                              lambda: self.publish_event("L1_REACHED"))
                     self._scan_for_scene("stairs at L2", self._stairs_visible, start_descent,
                                          timeout=30.0, target_classes=("stairs",))
-                    return
-                if name == "mission_complete_continue_safe_until_match_end":
-                    self.disable_motion()
                     return
                 if name == "stop_and_report_error":
                     self.fail(str(payload.get("detail", "task manager error")))
@@ -807,36 +967,115 @@ class FullMissionExecutorNode:
                 self._start_transfer_pick()
 
             def _publish_staged_base(self, event):
-                def ready(dets):
-                    areas, earths, _, _, inside = self._scene_classes_in_area(dets)
-                    return any(any(inside(earth, area) for earth in earths) for area in areas)
-                self._scan_for_scene(event + " scene proof", ready,
-                                     lambda: self.publish_event(event), timeout=20.0,
-                                     target_classes=("earth_red", "block_placement_area"))
+                # The first/third Earth now occludes the placement-area marker.
+                ready = lambda dets: any(d.cls_name == "earth_red" and d.locked and
+                                         d.pose_src == "depth" and d.center_robot is not None
+                                         for d in dets)
+                self._scan_for_scene(event + " base Earth proof", ready,
+                                     lambda: self.publish_event(event), timeout=25.0,
+                                     target_classes=("earth_red",))
 
-            def _confirm_earth_layers(self, count, callback):
+            @staticmethod
+            def _earth_detections(detections):
+                return [d for d in detections if d.cls_name == "earth_red" and d.locked and
+                        d.pose_src == "depth" and d.center_robot is not None]
+
+            def _stacked_earth_pair(self, detections):
+                earths = self._earth_detections(detections)
+                for i, first in enumerate(earths):
+                    for second in earths[i + 1:]:
+                        ax1, ay1, ax2, ay2 = first.bbox
+                        bx1, by1, bx2, by2 = second.bbox
+                        aw, ah = max(1.0, ax2 - ax1), max(1.0, ay2 - ay1)
+                        bw, bh = max(1.0, bx2 - bx1), max(1.0, by2 - by1)
+                        acx, acy = first.center_px
+                        bcx, bcy = second.center_px
+                        mean_w, mean_h = (aw + bw) / 2.0, (ah + bh) / 2.0
+                        if (abs(acx - bcx) <= 0.40 * mean_w and
+                                0.50 * mean_h <= abs(acy - bcy) <= 1.75 * mean_h):
+                            return (first, second)
+                return None
+
+            def _confirm_earth_layers(self, count, callback, base_number):
                 def ready(dets):
-                    areas, earths, _, _, inside = self._scene_classes_in_area(dets)
-                    return any(sum(inside(earth, area) for earth in earths) >= count for area in areas)
-                self._scan_for_scene("%d Earth in placement area" % count, ready, callback,
-                                     timeout=20.0,
-                                     target_classes=("earth_red", "block_placement_area"))
+                    # Vision must see the base Earth and the new Earth stacked;
+                    # the placement-area model is intentionally not required here.
+                    return len(self._earth_detections(dets)) >= count and \
+                        self._stacked_earth_pair(dets) is not None
+                self._scan_for_scene("recognize Earth #%d and Earth #%d as a vertical pair" %
+                                     (base_number, base_number + 1), ready, callback,
+                                     timeout=25.0, target_classes=("earth_red",))
+
+            def _tower_visible(self, detections):
+                pair = self._stacked_earth_pair(detections)
+                if pair is None:
+                    return False
+                first, second = pair
+                upper_earth = first if first.center_px[1] < second.center_px[1] else second
+                earth_x1, earth_y1, earth_x2, earth_y2 = upper_earth.bbox
+                earth_w, earth_h = earth_x2 - earth_x1, earth_y2 - earth_y1
+                for sky in detections:
+                    if (sky.cls_name != "sky_blue" or not sky.locked or
+                            sky.pose_src != "depth" or sky.center_robot is None):
+                        continue
+                    sx1, sy1, sx2, sy2 = sky.bbox
+                    sky_w, sky_h = sx2 - sx1, sy2 - sy1
+                    mean_w, mean_h = (earth_w + sky_w) / 2.0, (earth_h + sky_h) / 2.0
+                    if (abs(sky.center_px[0] - upper_earth.center_px[0]) <= 0.45 * mean_w and
+                            0.45 * mean_h <= upper_earth.center_px[1] - sky.center_px[1] <= 1.8 * mean_h):
+                        return True
+                return False
 
             def _confirm_tower(self, callback):
-                def ready(dets):
-                    areas, earths, skies, _, inside = self._scene_classes_in_area(dets)
-                    return any(sum(inside(item, area) for item in earths) >= 2 and
-                               any(inside(item, area) for item in skies) for area in areas)
-                self._scan_for_scene("Earth-Earth-Sky tower proof", ready, callback,
-                                     timeout=20.0,
-                                     target_classes=("earth_red", "sky_blue", "block_placement_area"))
+                self._scan_for_scene("recognize Earth pair and Sky on top", self._tower_visible,
+                                     callback, timeout=25.0,
+                                     target_classes=("earth_red", "sky_blue"))
 
             def _two_towers_visible(self, dets):
-                areas, earths, skies, _, inside = self._scene_classes_in_area(dets)
-                complete = [area for area in areas if sum(inside(item, area) for item in earths) >= 2 and
-                            any(inside(item, area) for item in skies)]
-                # At least two independently detected placement regions are needed.
-                return len(complete) >= 2
+                earths = self._earth_detections(dets)
+                skies = [d for d in dets if d.cls_name == "sky_blue" and d.locked and
+                         d.pose_src == "depth" and d.center_robot is not None]
+                groups = []
+                for i, first in enumerate(earths):
+                    for second in earths[i + 1:]:
+                        ax1, ay1, ax2, ay2 = first.bbox
+                        bx1, by1, bx2, by2 = second.bbox
+                        aw, ah = max(1.0, ax2 - ax1), max(1.0, ay2 - ay1)
+                        bw, bh = max(1.0, bx2 - bx1), max(1.0, by2 - by1)
+                        mean_w, mean_h = (aw + bw) / 2.0, (ah + bh) / 2.0
+                        if (abs(first.center_px[0] - second.center_px[0]) > 0.40 * mean_w or
+                                abs(first.center_px[1] - second.center_px[1]) < 0.50 * mean_h or
+                                abs(first.center_px[1] - second.center_px[1]) > 1.75 * mean_h):
+                            continue
+                        upper = first if first.center_px[1] < second.center_px[1] else second
+                        lower = second if upper is first else first
+                        ux1, uy1, ux2, uy2 = upper.bbox
+                        lx1, ly1, lx2, ly2 = lower.bbox
+                        uw, uh = max(1.0, ux2 - ux1), max(1.0, uy2 - uy1)
+                        matched_sky = None
+                        for sky in skies:
+                            sx1, sy1, sx2, sy2 = sky.bbox
+                            sky_w, sky_h = max(1.0, sx2 - sx1), max(1.0, sy2 - sy1)
+                            if (abs(sky.center_px[0] - upper.center_px[0]) <=
+                                    0.45 * ((uw + sky_w) / 2.0) and
+                                    0.45 * ((uh + sky_h) / 2.0) <=
+                                    upper.center_px[1] - sky.center_px[1] <=
+                                    1.8 * ((uh + sky_h) / 2.0)):
+                                matched_sky = sky
+                                break
+                        if matched_sky is None:
+                            continue
+                        sx1, sy1, sx2, sy2 = matched_sky.bbox
+                        group = (min(ux1, lx1, sx1), min(uy1, sy1),
+                                 max(ux2, lx2, sx2), max(ly2, sy2))
+                        cx = (group[0] + group[2]) / 2.0
+                        if all(abs(cx - (g[0] + g[2]) / 2.0) >
+                               0.65 * max(1.0, (group[2] - group[0] + g[2] - g[0]) / 2.0)
+                               for g in groups):
+                            groups.append(group)
+                # Count two complete Earth-Earth-Sky groups without relying on
+                # the placement-area marker hidden behind the blocks.
+                return len(groups) >= 2
 
             def _stairs_visible(self, dets):
                 return any(d.cls_name == "stairs" and d.locked for d in dets)
@@ -918,7 +1157,15 @@ def parse_args(argv=None):
 
 
 def _start_bringup() -> subprocess.Popen | None:
+    waypoints = yaml.safe_load(BR_WAYPOINTS.read_text(encoding="utf-8")) or {}
+    parameters = waypoints.get("br_waypoint_navigator", {}).get("ros__parameters", {})
+    extra_spot_count = 0
+    for index in range(16):
+        if len(parameters.get("waypoint_extra_tower_spot_%d" % index, [])) != 3:
+            break
+        extra_spot_count += 1
     command = ["ros2", "launch", "br_bringup", "bringup.launch.py",
+               "post_mustika_spot_count:=%d" % extra_spot_count,
                "enable_udp_bridge:=true", "enable_task_manager:=true",
                "enable_camera:=true", "enable_vision:=false",
                "enable_lidar_monitor:=true", "enable_localization:=true",

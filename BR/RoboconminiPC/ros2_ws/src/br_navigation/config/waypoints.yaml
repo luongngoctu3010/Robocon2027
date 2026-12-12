@@ -12,9 +12,24 @@ br_waypoint_navigator:
     waypoint_central_pillar: []
     waypoint_l1_earth_staging: []
     waypoint_l2_earth_staging: []
-    # Survey safe transition staging points; these are not stair locations.
-    waypoint_level_transition_l1: []
-    waypoint_level_transition_l2: []
-    # Legacy parameters retained for clients from earlier software versions.
     waypoint_stairs_l1: []
     waypoint_stairs_l2: []
+
+    # Survey and fill contiguous entries with [x, y, yaw] in the commissioned map frame.
+    # The mission uses each configured Building Spot once after Mustika.
+    waypoint_extra_tower_spot_0: []
+    waypoint_extra_tower_spot_1: []
+    waypoint_extra_tower_spot_2: []
+    waypoint_extra_tower_spot_3: []
+    waypoint_extra_tower_spot_4: []
+    waypoint_extra_tower_spot_5: []
+    waypoint_extra_tower_spot_6: []
+    waypoint_extra_tower_spot_7: []
+    waypoint_extra_tower_spot_8: []
+    waypoint_extra_tower_spot_9: []
+    waypoint_extra_tower_spot_10: []
+    waypoint_extra_tower_spot_11: []
+    waypoint_extra_tower_spot_12: []
+    waypoint_extra_tower_spot_13: []
+    waypoint_extra_tower_spot_14: []
+    waypoint_extra_tower_spot_15: []

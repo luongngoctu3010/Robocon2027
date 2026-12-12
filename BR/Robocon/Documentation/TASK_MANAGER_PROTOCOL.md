@@ -74,6 +74,11 @@ buzzer (4.6.1). See the [official rulebook PDF](https://aburobocon2027.id/wp-con
   still require a stair coordinator that sequences Nav2, STM32 stepper limits,
   hoverboard motion and the specified delays; the waypoint navigator alone does
   not climb or descend the robot.
+- STM32 telemetry carries an object-presence mask (bit 0 Earth, bit 1 Sky,
+  bit 2 Mustika). MiniPC waits for five consecutive present samples after each
+  GAP command; firmware also rejects a completed pick if the matching switch
+  does not report the object. The switches are PA8/PA11/PA12, NO-to-GND with
+  pull-ups. Commission their physical wiring before enabling pneumatic IO.
 - Vision/actuator fusion must publish block possession, ordered placements,
   standing-tower counts, Shared Area membership and stable Mustika evidence.
 - `br_interfaces` should replace JSON strings with typed events and action

@@ -21,6 +21,21 @@ turns it off when the matching end switch is reached.
 | 5 | Mustika grip | PB11 | PB12 | PG4 | PG5 |
 | 6 | Mustika lift | PD10 | PD11 | PG6 | PG7 |
 
+## Object-in-gripper confirmation switches
+
+Three normally-open switches connect the input pin to GND while a block is held.
+The MCU uses internal pull-ups, so `LOW` means present and an open/broken wire
+means absent. They are separate from the 12 cylinder stroke switches.
+
+| Piece in gripper | GPIO | Presence bit |
+|---|---|---:|
+| Earth | PA8 | 0x01 |
+| Sky | PA11 | 0x02 |
+| Mustika | PA12 | 0x04 |
+
+Keep these logic signals at 3.3 V and use a suitable switch harness; do not
+apply valve supply voltage to MCU inputs.
+
 ## TB6600 body-lift outputs and limits
 
 | Mechanism | STEP | DIR | ENA | Lower limit | Upper limit |
@@ -53,11 +68,13 @@ modules before operation.
 ## Pins left unassigned
 
 The following stale/unused signals were removed from the active CubeMX pin list
-and are not initialized by `MX_GPIO_Init()`: PA3, PA8, PA11, PA12, PB0,
+and are not initialized by `MX_GPIO_Init()`: PA3, PB0,
 PB2, PB6, PB10, PB14, PC8–PC13, PD0–PD3, PD5–PD7, PE10, PE11, PE13, PF4, PF5, PF12,
 PF13, PG2, PG3, PG8, PG9, PG12, PG14, and PG15. They remain at their MCU reset
 configuration unless another startup component changes them.
 
 The original 105-row workbook allocation is an inventory of older proposed
 signals, not the active pin map above. Use this document and `Robocon.ioc` for
-the current project allocation.
+the current project allocation. Telemetry keeps its 49-byte size: cylinder
+limits occupy bits 0–11 of the 16-bit limit field and Earth/Sky/Mustika presence
+occupies bits 12–14 when the presence-valid flag is set.
