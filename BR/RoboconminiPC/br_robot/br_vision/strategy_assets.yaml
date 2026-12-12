@@ -1,0 +1,27 @@
+# Vision asset registry only. The editable match strategy lives in /home/codientu/Robocon/Robocon.py.
+# ZIP files are training datasets; runtime requires a trained .pt checkpoint.
+vision_assets:
+  earth_red:
+    runtime_weights: earth_red.pt
+    dataset_archive: null
+    expected_class: earth_red
+  sky:
+    runtime_weights: models/sky.pt
+    dataset_archive: datasets/sky.zip
+    expected_class: sky_blue
+  mustika:
+    runtime_weights: models/mustika.pt
+    dataset_archive: datasets/mustika.zip
+    expected_class: mustika
+  stairs:
+    runtime_weights: models/stairs.pt
+    dataset_archive: datasets/stairs.zip
+    expected_class: stairs
+  block_placement_area:
+    runtime_weights: models/block_placement.pt
+    dataset_archive: datasets/block_placement.zip
+    expected_class: block_placement_area
+  central_pillar:
+    runtime_weights: models/central_pillar.pt
+    dataset_archive: datasets/central_pillar.zip
+    expected_class: central_pillar

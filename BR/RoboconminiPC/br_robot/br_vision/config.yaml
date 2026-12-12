@@ -1,0 +1,64 @@
+# --- Model ---------------------------------------------------------------
+weights: earth_red.pt    # model Earth; alias giu nguyen best.pt de tuong thich
+imgsz: 416                # model train o 640. 320 = nhanh nhat, 640 = nhan vat xa tot nhat
+conf: 0.4
+device: auto              # auto = GPU NVIDIA neu co, khong thi CPU. Co the ghi: cpu | 0
+half: true                # FP16 (chi co tac dung khi chay GPU)
+max_det: 10               # so khoi toi da moi khung
+required_classes: [earth_red]  # checkpoint Earth hien tai; cac model rieng duoc khai bao trong Robocon.py
+roi: null                 # [x, y, w, h] pixel: chi cho YOLO xem vung nay (nhanh hon). VD: [200, 100, 880, 520]
+
+# --- OpenNI2 (Astra Pro depth) ------------------------------------------------
+# Thu muc chua OpenNI2.dll va thu muc con OpenNI2\Drivers. De null = tu dong tim.
+# VD: openni_path: "C:\\Users\\ten\\OpenNI\\Win64-Release\\tools\\NiViewer"
+openni_path: null
+
+# --- Calibration gate for robot-frame geometry ---
+# Keep false until RGB/depth registration, intrinsics, camera mount, depth scale,
+# and measured block dimensions have been calibrated and checked on the robot.
+calibration:
+  confirmed: false
+
+# --- Camera intrinsics cua ANH MAU (uoc luong cho Astra Pro; hieu chuan ban co se chinh xac hon) ---
+# width/height = do phan giai luc do. Chay o do phan giai khac cung ti le thi chuong trinh tu doi.
+intrinsics:
+  width: 640
+  height: 480
+  fx: 550.0
+  fy: 550.0
+  cx: 320.0
+  cy: 240.0
+
+# --- Vi tri camera tren robot (m / do), he robot: x truoc, y trai, z len ---
+mount:
+  x: 0.0  # chua do khoang lui/tien so voi tam robot
+  y: 0.0  # camera nam tren duong giua robot
+  z: 0.5  # tam camera cao 50 cm so voi mat phang robot
+  roll: 0.0
+  pitch: 0.0
+  yaw: 0.0
+
+# --- Khoi hop 3D (ve hinh lap phuong de the hien huong cua khoi) ---------------------
+# Can DEPTH (--astra). Khong co depth thi ve khung chu nhat nhu cu.
+draw_cube: true
+block_size_m: [0.35, 0.35, 0.35]   # [rong, sau, cao] cua khoi that (m). DO BANG THUOC, sai so lam hinh khoi bi lech
+red_hsv:                            # nguong chon pixel mau do trong khung de lay diem be mat
+  sat_min: 140
+  val_min: 60
+depth_shift_px: [0, 0]              # [dx, dy] bu lech giua anh mau va depth (pixel). Hinh khoi bi lech ngang so voi khoi that -> chinh
+
+# --- Bo loc theo thoi gian ---
+tracker:
+  lock_frames: 5          # so khung lien tiep de "LOCK" muc tieu
+  max_miss: 8
+  gate_px: 80             # tinh cho anh rong 640 px
+  alpha: 0.4              # lam muot EMA (cao = nhanh, nhieu)
+  hold_frames: 3          # mat depth toi da bao nhieu khung thi van giu gia tri cu
+  jump_m: 0.25            # vi tri nhay qua muc nay (m) -> lay gia tri moi ngay
+
+# --- Uoc luong khoang cach KHONG can depth (chi dung khi camera khong co depth) ---
+# Chay calibrate_distance.py de lay focal_px, roi bo dau # va dien vao.
+# size_distance:
+#   real_height_m: 0.35
+#   focal_px: 800.0
+#   calib_width: 640
