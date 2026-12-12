@@ -169,6 +169,7 @@ static Actuator_StartResult Start(const Actuator_Piece *piece, uint8_t drop,
     (void)status_name;
     return ACTUATOR_START_NOT_COMMISSIONED;
 #else
+    (void)status_name;
     if ((piece == NULL) ||
         (IO_IsValid(piece->grip_home) == 0U) ||
         (IO_IsValid(piece->grip_out) == 0U) ||
@@ -204,7 +205,7 @@ static Actuator_StartResult Start(const Actuator_Piece *piece, uint8_t drop,
     active_piece = piece;
     drop_operation = drop;
     release_mode = mode;
-    completion_name = (status_name != NULL) ? status_name : piece->name;
+    completion_name = piece->name;
     stroke_timeout_ms = PNEUMATIC_STROKE_TIMEOUT_MS;
     phase_started_ms = HAL_GetTick();
     return ACTUATOR_START_OK;

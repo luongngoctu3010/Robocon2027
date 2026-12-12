@@ -64,6 +64,7 @@ int main(void)
     /* Pick-up starts with the gripper released and the lift lowered. */
     set_limit(IO_EARTH_GRIP_EXTEND, 1U);
     set_limit(IO_EARTH_LIFT_HOME, 1U);
+    inputs[IO_EARTH_OBJECT_PRESENT] = GPIO_PIN_SET;
     Actuator_Init();
 
     assert(Actuator_GapEarth() == ACTUATOR_START_OK);
@@ -72,6 +73,7 @@ int main(void)
     assert(outputs[IO_EARTH_GRIP_COIL_B] == GPIO_PIN_RESET);
     set_limit(IO_EARTH_GRIP_HOME, 1U);
     set_limit(IO_EARTH_GRIP_EXTEND, 0U);
+    inputs[IO_EARTH_OBJECT_PRESENT] = GPIO_PIN_RESET;
     Actuator_Task();
     assert(outputs[IO_EARTH_GRIP_COIL_A] == GPIO_PIN_RESET);
     assert(outputs[IO_EARTH_LIFT_COIL_A] == GPIO_PIN_RESET);
@@ -80,6 +82,11 @@ int main(void)
     set_limit(IO_EARTH_LIFT_HOME, 0U);
     set_limit(IO_EARTH_LIFT_EXTEND, 1U);
     Actuator_Task();
+    for (int i = 0; i < 3; ++i)
+    {
+        fake_tick += 20U;
+        Actuator_Task();
+    }
     expect_status("ACT_DONE:GAP_EARTH");
     assert(Actuator_IsBusy() == 0U);
     assert(outputs[IO_EARTH_LIFT_COIL_B] == GPIO_PIN_RESET);
@@ -99,6 +106,7 @@ int main(void)
     expect_status("ACT_DONE:THA_EARTH");
     assert(outputs[IO_EARTH_GRIP_COIL_B] == GPIO_PIN_RESET);
 
+    inputs[IO_EARTH_OBJECT_PRESENT] = GPIO_PIN_SET;
     assert(Actuator_GapEarth() == ACTUATOR_START_OK);
     fake_tick += PNEUMATIC_STROKE_TIMEOUT_MS;
     Actuator_Task();
