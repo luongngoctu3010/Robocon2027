@@ -58,13 +58,21 @@ class ProtocolV1Test(unittest.TestCase):
         with self.assertRaises(PacketError):
             encode(Packet(MessageType.TELEMETRY, 1, 0, b"short"))
         payload = bytearray(49)
-        struct.pack_into("<HHH", payload, 8, 0, 0, 0x80)
+        struct.pack_into("<HHH", payload, 8, 0, 0, 0x100)
         with self.assertRaises(PacketError):
             decode_telemetry_v1(bytes(payload))
         struct.pack_into("<HHH", payload, 8, 0, 0, 0)
-        struct.pack_into("<H", payload, 46, 0x1000)
+        struct.pack_into("<H", payload, 46, 0x8000)
         with self.assertRaises(PacketError):
             decode_telemetry_v1(bytes(payload))
+
+    def test_telemetry_v1_decodes_object_presence_mask(self):
+        payload = bytearray(49)
+        struct.pack_into("<HHH", payload, 8, 0, 0, 0x80)
+        struct.pack_into("<H", payload, 46, 0x5000)
+        decoded = decode_telemetry_v1(bytes(payload))
+        self.assertEqual(decoded["object_presence_mask"], 5)
+        self.assertIsNone(decoded["cylinder_limit_mask"])
 
     def test_ack_fault_golden_vectors_match_firmware_layout(self):
         ack = Packet(MessageType.ACK, 1, CommandId.MOTION,

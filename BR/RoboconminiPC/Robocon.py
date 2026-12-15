@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import math
+import shlex
 import socket
 import subprocess
 import sys
@@ -23,6 +24,13 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 VISION_DIR = ROOT / "br_robot" / "br_vision"
+LOCAL_AI_ROOT = Path(os.environ.get(
+    "BR_AI_CORE_ROOT", ROOT / "br_robot" / "ai_local"
+)).expanduser().resolve()
+LOCAL_AI_SRC = LOCAL_AI_ROOT / "src"
+LOCAL_AI_PROFILE = LOCAL_AI_ROOT / "configs" / "local_robot_brain.json"
+if LOCAL_AI_SRC.is_dir():
+    sys.path.insert(0, str(LOCAL_AI_SRC))
 sys.path.insert(0, str(VISION_DIR))
 
 # Heavy vision dependencies are loaded only after CLI-only and preflight paths.
@@ -63,18 +71,51 @@ STM32_PROTOCOL_SOURCE = STM32_PROJECT / "Core" / "Src" / "protocol.c"
 
 
 def resolve_openni_lib_dir(value: str | Path | None = None) -> Path | None:
-    """Resolve BR_OPENNI2_PATH whether it names an SDK root or its runtime dir."""
+    """Find the x86-64 Orbbec OpenNI runtime from env or the extracted SDK."""
     raw = value or os.environ.get("BR_OPENNI2_PATH") or os.environ.get("BR_SDK")
-    if not raw:
-        return None
-    root = Path(raw).expanduser()
-    for candidate in (root, root / "libs", root / "sdk" / "libs"):
-        driver = candidate / "OpenNI2" / "Drivers"
-        if ((candidate / "libOpenNI2.so").is_file() and
-                (driver / "liborbbec.so").is_file() and
-                (driver / "orbbec.ini").is_file()):
+    roots = [Path(raw).expanduser()] if raw else []
+    roots.extend(Path.home().glob(
+        "Downloads/Orbbec_OpenNI*/OpenNI_*linux_x64/OpenNI_*linux/sdk/libs"))
+    for root in roots:
+        for candidate in (root, root / "libs", root / "sdk" / "libs"):
+            driver = candidate / "OpenNI2" / "Drivers"
+            if ((candidate / "libOpenNI2.so").is_file() and
+                    (driver / "liborbbec.so").is_file() and
+                    (driver / "orbbec.ini").is_file()):
+                return candidate.resolve()
+    return None
+
+
+def resolve_depth_dump(value: str | Path | None = None) -> Path | None:
+    """Find the built depth reader in this checkout, env override, or Downloads."""
+    raw = value or os.environ.get("BR_DEPTH_DUMP")
+    candidates = [Path(raw).expanduser()] if raw else []
+    candidates.extend((VISION_DIR / "depth_dump",
+                      Path.home() / "Downloads" / "br_robot" / "br_vision" / "depth_dump"))
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate.resolve()
     return None
+
+
+def _bootstrap_ros_environment(args) -> None:
+    """Make the normal `python3 Robocon.py` entry load ROS and this overlay."""
+    if args.show_strategy or args.preflight_only or args.dry_run:
+        return
+    if os.environ.get("BR_ROS_BOOTSTRAPPED") == "1":
+        return
+    ros_setup = Path(os.environ.get("BR_ROS_SETUP", "/opt/ros/lyrical/setup.bash"))
+    overlay_setup = BR_ROS_ROOT / "install" / "setup.bash"
+    if not ros_setup.is_file():
+        raise RuntimeError("ROS 2 setup not found: %s" % ros_setup)
+    if not overlay_setup.is_file():
+        raise RuntimeError("ROS workspace is not built: run colcon build once in %s" % BR_ROS_ROOT)
+    shell = "set -e; source %s; source %s; export BR_ROS_BOOTSTRAPPED=1; exec %s %s %s" % (
+        shlex.quote(str(ros_setup)), shlex.quote(str(overlay_setup)),
+        shlex.quote(sys.executable), shlex.quote(str(ROOT / "Robocon.py")),
+        " ".join(shlex.quote(arg) for arg in sys.argv[1:]),
+    )
+    os.execvpe("bash", ["bash", "-lc", shell], os.environ.copy())
 
 # ============================================================================
 # KE HOACH CHIEN THUAT DE DOC/IN RA
@@ -107,18 +148,18 @@ STRATEGY = [
     ("Nang than 400 mm, giu xy lanh Sky mo 300 mm, tha o cao 700 mm, Nav2 lui 30 cm, thu xy lanh Sky va ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY_HIGH+NAV2:retreat_sky_30cm+STM32:HA_SKY+HA_THAN"),
     ("Quay ve Transfer", "NAV2:waypoint_transfer"),
     ("Quet va gap Earth thu 3", "WAIT:earth_red"),
-    ("Nav2 den chan cau thang L1, quet model stairs", "NAV2:waypoint_stairs_l1+WAIT:stairs"),
-    ("Leo doc L1-L2", "STM32:LEO_CAU_THANG"),
+    ("Nav2 toi mep L1 duoc chon de leo vach L2 300 mm", "NAV2:waypoint_stairs_l1+WAIT:l2_edge"),
+    ("Nang than bang hai step motor va leo tu L1 len L2; cho limit xac nhan", "STM32:LEO_CAU_THANG"),
     ("Nav2 den khu dat block L2, xac nhan va tha Earth 3", "NAV2:waypoint_l2_earth_staging+WAIT:block_placement_area"),
-    ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
+    ("Nav2 toi mep L2; HCSR04 xac nhan khoang rong truoc khi ha ve L1", "NAV2:waypoint_stairs_l2+WAIT:l2_edge+STM32:XUONG"),
     ("Quet va gap Earth thu 4, Sky thu 2", "WAIT:earth_red+sky_blue"),
-    ("Leo L2, dat Earth 4 len Earth 3: nang than den cong tac tren, tha Earth, ha than den cong tac duoi", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+THA_EARTH_STACK"),
+    ("Leo vach 300 mm tu L1 len L2; dat Earth 4 len Earth 3 bang limit stepper", "NAV2:waypoint_stairs_l1+WAIT:l2_edge+STM32:LEO_CAU_THANG+THA_EARTH_STACK"),
     ("Nang than 400 mm, giu xy lanh Sky mo 300 mm, tha o cao 700 mm, Nav2 lui 30 cm, thu xy lanh Sky va ha than", "STM32:NANG_THAN+SERVO_SKY_RED_UP+THA_SKY_HIGH+NAV2:retreat_sky_30cm+STM32:HA_SKY+HA_THAN"),
-    ("Nav2 den mep cau thang L2, quet stairs va xuong L1", "NAV2:waypoint_stairs_l2+WAIT:stairs+STM32:XUONG"),
+    ("Ha stepper va xuong tu L2 ve L1 qua vach", "NAV2:waypoint_stairs_l2+WAIT:l2_edge+STM32:XUONG"),
     ("Quet va gap Mustika tai Transfer", "WAIT:mustika"),
-    ("Nav2 toi cau thang L1, quet stairs va leo L2; den tru trung tam", "NAV2:waypoint_stairs_l1+WAIT:stairs+STM32:LEO_CAU_THANG+NAV2:waypoint_central_pillar"),
+    ("Leo vach tu L1 len L2; Nav2 toi tru trung tam", "NAV2:waypoint_stairs_l1+WAIT:l2_edge+STM32:LEO_CAU_THANG+NAV2:waypoint_central_pillar"),
     ("Mustika dang cao 500 mm, xy lanh nang them len 800 mm, tha o do cao roi thu xy lanh; khong nang than", "WAIT:central_pillar+STM32:THA_MUSTIKA_HIGH"),
-    ("Sau Mustika, xuong L2 ve L1; tai spot moi nhan Earth thu nhat va dat lam de", "NAV2:waypoint_stairs_l2+STM32:XUONG+NAV2:waypoint_transfer+STM32:GAP_EARTH+NAV2:waypoint_extra_tower_spot_N+STM32:THA_EARTH"),
+    ("Sau Mustika, ha stepper tu L2 ve L1; tai spot moi nhan Earth thu nhat va dat lam de", "NAV2:waypoint_stairs_l2+STM32:XUONG+NAV2:waypoint_transfer+STM32:GAP_EARTH+NAV2:waypoint_extra_tower_spot_N+STM32:THA_EARTH"),
     ("Quay lai Transfer; gap Earth thu hai va Sky dong thoi bang hai tay gap, tro lai spot", "NAV2:waypoint_transfer+STM32:GAP_EARTH+STM32:GAP_SKY+NAV2:waypoint_extra_tower_spot_N"),
     ("Dat Earth thu hai len de, sau do dat Sky len cap Earth va lui 30 cm", "STM32:THA_EARTH_STACK+STM32:NANG_THAN+STM32:THA_SKY_HIGH+NAV2:retreat_sky_30cm"),
     ("Lap lai voi spot tiep theo da do; khi het spot hoac het 180 giay thi dung an toan", "WAIT:post_mustika_loop"),
@@ -129,7 +170,6 @@ VISION_ASSETS = {
     "earth": {"class": "earth_red", "weights": "br_robot/br_vision/best.pt"},
     "sky": {"class": "sky_blue", "weights": "br_robot/br_vision/models/sky.pt"},
     "mustika": {"class": "mustika", "weights": "br_robot/br_vision/models/mustika.pt"},
-    "stairs": {"class": "stairs", "weights": "br_robot/br_vision/models/stairs.pt"},
     "block_placement": {"class": "block_placement_area",
                          "weights": "br_robot/br_vision/models/block_placement.pt"},
     "central_pillar": {"class": "central_pillar",
@@ -140,10 +180,89 @@ FULL_MISSION_EXECUTOR_IMPLEMENTED = True
 MULTI_MODEL_INFERENCE_IMPLEMENTED = True
 
 
+def configure_local_ai_compute() -> dict[str, int | str]:
+    """Give local inference every allowed logical CPU unless explicitly capped."""
+    try:
+        profile = json.loads(LOCAL_AI_PROFILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        profile = {}
+    try:
+        affinity_count = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        affinity_count = os.cpu_count() or 1
+    reserve = max(0, int(profile.get("reserve_logical_cpus", 0)))
+    available_for_ai = max(1, affinity_count - reserve)
+    requested = int(os.environ.get(
+        "BR_AI_CPU_THREADS", profile.get("cpu_threads", affinity_count)))
+    threads = max(1, min(requested, available_for_ai))
+    interop_requested = int(os.environ.get(
+        "BR_AI_INTEROP_THREADS", profile.get("cpu_interop_threads", 4)))
+    interop = max(1, min(interop_requested, threads))
+    os.environ.setdefault("BR_AI_CPU_THREADS", str(threads))
+    os.environ.setdefault("OMP_NUM_THREADS", str(threads))
+    os.environ.setdefault("MKL_NUM_THREADS", str(threads))
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", str(threads))
+    return {"cpu_threads": threads, "interop_threads": interop,
+            "device": os.environ.get("BR_AI_DEVICE", profile.get("vision_backend", "auto"))}
+
+
 def print_strategy() -> None:
     """Print only the simple editable tactic list; no hardware is contacted."""
     for index, (description, command) in enumerate(STRATEGY, start=1):
         print(f"{index:02d}. {description} -> {command}")
+
+
+def print_local_ai_status() -> int:
+    """Report local AI assets without opening ROS, camera, network, or actuators."""
+    print("AI LOCAL BR — kiểm tra ngoại tuyến")
+    profile_ok = LOCAL_AI_PROFILE.is_file()
+    print("[OK] cấu hình local brain: %s" % LOCAL_AI_PROFILE if profile_ok else
+          "[THIẾU] cấu hình local brain: %s" % LOCAL_AI_PROFILE)
+    try:
+        from br_ai_core.robot_brain_v1 import LocalRobotBrain
+        brain = LocalRobotBrain()
+        print("[OK] lõi quyết định: LocalRobotBrain, 13 lớp phân xử")
+        print("[OK] local-only; không gửi lệnh cơ cấu trực tiếp")
+    except Exception as exc:
+        print("[LỖI] không nạp được lõi AI: %s" % exc)
+        brain = None
+
+    total_bytes = 0
+    missing = []
+    for name, asset in VISION_ASSETS.items():
+        path = ROOT / asset["weights"]
+        if path.is_file():
+            size = path.stat().st_size
+            total_bytes += size
+            print("[OK] model %-14s %s (%d bytes)" % (name, path, size))
+        else:
+            missing.append(name)
+            print("[THIẾU] model %-11s %s" % (name, path))
+    print("[INFO] tổng dung lượng checkpoint hiện có: %d bytes" % total_bytes)
+
+    rl_report = LOCAL_AI_ROOT / "rl" / "evaluation_report.json"
+    if rl_report.is_file():
+        try:
+            result = json.loads(rl_report.read_text(encoding="utf-8"))
+            episodes = result.get("evaluation_episodes", "?")
+            print("[RL] PPO thử nghiệm: %s/%s đích, va chạm %s/%s; phạm vi: %s" % (
+                result.get("successes", "?"), episodes, result.get("collisions", "?"),
+                episodes, result.get("policy_scope", "chưa ghi")))
+            if float(result.get("success_rate", 0.0)) < 0.80:
+                print("[BLOCK] checkpoint PPO chưa đạt tiêu chí để dùng điều khiển robot")
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            print("[CẢNH BÁO] không đọc được kết quả PPO: %s" % exc)
+    else:
+        print("[THIẾU] báo cáo đánh giá PPO: %s" % rl_report)
+
+    compute = configure_local_ai_compute()
+    print("[INFO] CPU AI: %s luồng; thiết bị ưu tiên: %s" % (
+        compute["cpu_threads"], compute["device"]))
+    if brain is not None and not missing:
+        print("[INFO] model assets đầy đủ; preflight phần cứng/hiệu chuẩn vẫn cần chạy riêng")
+    else:
+        print("[BLOCK] chưa thể chạy full mission local AI")
+    return 0 if brain is not None else 2
 
 
 def validate_strategy_plan() -> list[str]:
@@ -318,6 +437,14 @@ def full_strategy_blockers(detector: MultiModelDetector | None = None) -> list[s
 
     if not FULL_MISSION_EXECUTOR_IMPLEMENTED:
         blockers.append("Chua co mission action dispatcher")
+    if not (LOCAL_AI_SRC / "br_ai_core" / "strategy_v1" / "planner.py").is_file():
+        blockers.append("Thieu AI local StrategicPlanner: " + str(LOCAL_AI_SRC))
+    else:
+        try:
+            from br_ai_core.robot_brain_v1 import LocalRobotBrain as _LocalRobotBrain
+            _LocalRobotBrain()
+        except Exception as exc:
+            blockers.append("Khong nap duoc local AI StrategicPlanner: " + str(exc))
     if not STEPPER_LEVEL_TRANSITION_COMMISSIONED:
         blockers.append("Chua commissioning trinh tu stepper/bánh phụ L1<->L2; firmware chua co ha than duoc xac nhan")
     if not CAMERA_SCAN_LIMITS_CONFIRMED:
@@ -349,10 +476,9 @@ def full_strategy_blockers(detector: MultiModelDetector | None = None) -> list[s
             "(hien tai: " + str(STM32_PROJECT) + ")")
     if resolve_openni_lib_dir() is None:
         blockers.append("Thieu OpenNI2 Orbbec runtime; dat BR_OPENNI2_PATH den SDK Orbbec")
-    depth_dump = VISION_DIR / "depth_dump"
-    if not depth_dump.is_file() or not os.access(depth_dump, os.X_OK):
+    if resolve_depth_dump() is None:
         blockers.append(
-            "Thieu depth_dump; chay br_robot/br_vision/build_depth_dump.sh voi SDK Orbbec")
+            "Thieu depth_dump; dat BR_DEPTH_DUMP hoac build br_robot/br_vision/depth_dump")
     return blockers
 
 
@@ -367,11 +493,17 @@ class FullMissionExecutorNode:
         from action_msgs.msg import GoalStatus
         from geometry_msgs.msg import PoseStamped
         from nav2_msgs.action import NavigateToPose
+        from nav2_msgs.msg import SpeedLimit
         from sensor_msgs.msg import Image, LaserScan
+        from nav_msgs.msg import OccupancyGrid
         from std_msgs.msg import Bool, String, UInt8
         from tf2_ros import Buffer, TransformListener
         from rclpy.time import Time
         from br_interfaces.msg import MissionAction, MissionEvent, MissionState, RobotTelemetry
+        from br_ai_core.strategy_v1.domain import (
+            DecisionStatus, MatchState, RobotZone, TaskKind,
+        )
+        from br_ai_core.robot_brain_v1 import LocalRobotBrain
 
         class _Node(Node):
             def __init__(self):
@@ -380,9 +512,12 @@ class FullMissionExecutorNode:
                 self.args = args
                 self.bridge = CvBridge()
                 self.event_pub = self.create_publisher(MissionEvent, "/br/task/event", 20)
+                self.ai_event_sub = self.create_subscription(
+                    MissionEvent, "/br/task/event", self.on_ai_event, 20)
                 self.action_forward_pub = self.create_publisher(MissionAction, "/br/task/action", 5)
                 self.enable_pub = self.create_publisher(Bool, "/br/enable", 5)
                 self.sky_servo_pub = self.create_publisher(UInt8, "/br/servo/sky/angle", 5)
+                self.speed_limit_pub = self.create_publisher(SpeedLimit, "/speed_limit", 10)
                 self.retreat_client = ActionClient(self, NavigateToPose, "navigate_to_pose")
                 self.action_sub = self.create_subscription(MissionAction, "/br/task/action", self.on_action, 20)
                 self.state_sub = self.create_subscription(MissionState, "/br/task/state", self.on_state, 10)
@@ -390,14 +525,27 @@ class FullMissionExecutorNode:
                 self.status_sub = self.create_subscription(String, "/br/stm32/packet", self.on_status, 30)
                 self.fault_sub = self.create_subscription(String, "/br/stm32/fault", self.on_fault, 10)
                 self.scan_sub = self.create_subscription(LaserScan, "/scan", self.on_scan, 10)
+                self.map_sub = self.create_subscription(OccupancyGrid, "/map", self.on_map, 1)
                 self.color_sub = self.create_subscription(Image, "/camera/color/image_raw", self.on_color, 5)
                 self.depth_sub = self.create_subscription(Image, "/camera/depth/image_raw", self.on_depth, 5)
                 self.tf_buffer = Buffer()
                 self.tf_listener = TransformListener(self.tf_buffer, self)
                 waypoint_doc = yaml.safe_load(BR_WAYPOINTS.read_text(encoding="utf-8")) or {}
-                self.transfer_pose = waypoint_doc["br_waypoint_navigator"]["ros__parameters"]["waypoint_transfer"]
+                waypoint_parameters = waypoint_doc["br_waypoint_navigator"]["ros__parameters"]
+                self.transfer_pose = waypoint_parameters["waypoint_transfer"]
                 if len(self.transfer_pose) != 3:
                     raise RuntimeError("waypoint_transfer must be surveyed [x,y,yaw]")
+                self.ai_extra_spots = []
+                for index in range(16):
+                    pose = waypoint_parameters.get("waypoint_extra_tower_spot_%d" % index, [])
+                    if len(pose) != 3:
+                        break
+                    self.ai_extra_spots.append("extra_tower_spot_%d" % index)
+                self.ai_planner = LocalRobotBrain()
+                self.ai_extra_spot_index = 0
+                self.ai_extra_stage = 0
+                self.ai_mustika_verified = False
+                self.match_started_monotonic = None
                 self.scan_stamp = 0.0
                 self.scan_valid = False
                 self.mustika_transfer_pending = False
@@ -406,8 +554,10 @@ class FullMissionExecutorNode:
                 self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 self.stm32 = (args.stm32_ip, args.motion_port)
                 self.state = None
+                self._latest_mission_state = None
                 self.round = 0
                 self.last_telemetry = 0.0
+                self.last_range_sample_at = 0.0
                 self.telemetry = None
                 self.color = self.depth = None
                 self.color_stamp = self.depth_stamp = 0.0
@@ -427,9 +577,211 @@ class FullMissionExecutorNode:
                 self.camera_scan_angles = []
                 self.camera_scan_settle_until = 0.0
                 self.transfer_pick_queue = []
+                self._last_verification = None
+                self.get_logger().info(
+                    "Local BR 13-layer brain loaded (%d configured extra spots); "
+                    "strategy, sensing, map, route, motion, actuator, rules, safety, "
+                    "deadline and arbitration layers are active." % len(self.ai_extra_spots))
                 self.get_logger().info("Mission executor online; waiting for gated Task Manager actions")
 
+            def on_ai_event(self, msg):
+                try:
+                    payload = json.loads(msg.payload_json) if msg.payload_json else {}
+                except json.JSONDecodeError:
+                    return
+                if msg.name == "START_SIGNAL" and self.match_started_monotonic is None:
+                    self.match_started_monotonic = time.monotonic()
+                elif msg.name == "MUSTIKA_ENSHRINED":
+                    self.ai_mustika_verified = True
+                    self.ai_extra_spot_index = 0
+                    self.ai_extra_stage = 0
+                elif msg.name == "POST_MUSTIKA_EARTH_BASE_PLACED":
+                    self.ai_extra_stage = 1
+                elif msg.name == "POST_MUSTIKA_EARTH_MIDDLE_PLACED":
+                    self.ai_extra_stage = 2
+                elif msg.name == "POST_MUSTIKA_TOWER_COMPLETE":
+                    self.ai_extra_spot_index = min(
+                        self.ai_extra_spot_index + 1, len(self.ai_extra_spots))
+                    self.ai_extra_stage = 0
+
+            def _ai_match_state(self, action_name):
+                mission = self._latest_mission_state
+                telemetry = self.telemetry
+                if mission is None or self.match_started_monotonic is None:
+                    raise RuntimeError("AI brain has no active mission snapshot")
+                if action_name in ("wait_direct_block_handover",
+                                   "wait_post_mustika_earth_handover",
+                                   "wait_post_mustika_earth_sky_handover",
+                                   "support_mustika_for_direct_handover"):
+                    zone = RobotZone.TRANSFER
+                    location = "transfer"
+                elif action_name in ("stage_earth_at_l1", "build_tower1_next_layer",
+                                     "place_tower1_earth_middle", "place_tower1_sky"):
+                    zone = RobotZone.L1
+                    location = "l1"
+                elif action_name in ("stage_earth_at_l2", "build_tower2_next_layer",
+                                     "place_tower2_earth_middle", "place_tower2_sky"):
+                    zone = RobotZone.L2
+                    location = "l2"
+                elif action_name == "verify_two_complete_towers_and_shared_area":
+                    zone = RobotZone.SANCTUARY
+                    location = "sanctuary"
+                elif action_name == "place_mustika":
+                    zone = RobotZone.CENTRAL_PILLAR
+                    location = "central_pillar"
+                elif action_name in ("place_post_mustika_earth_base",
+                                     "place_post_mustika_earth_middle",
+                                     "place_post_mustika_sky"):
+                    zone = RobotZone.L1
+                    location = self.ai_extra_spots[self.ai_extra_spot_index]                         if self.ai_extra_spot_index < len(self.ai_extra_spots) else None
+                else:
+                    zone = RobotZone.UNKNOWN
+                    location = None
+
+                carried = ["earth"] * int(mission.earth_carried)
+                carried.extend(["sky"] * int(mission.sky_carried))
+                # The tower is one planner-level task with several verified
+                # placement actions. Preserve its original Earth+Sky intent
+                # while the task manager consumes each gripper in sequence.
+                tower1_continuation = action_name in (
+                    "build_tower1_next_layer", "place_tower1_earth_middle",
+                    "place_tower1_sky")
+                tower2_continuation = action_name in (
+                    "build_tower2_next_layer", "place_tower2_earth_middle",
+                    "place_tower2_sky")
+                if tower1_continuation or tower2_continuation:
+                    carried = ["earth", "sky"]
+                if bool(mission.mustika_carried):
+                    carried.append("mustika")
+                fresh = bool(telemetry and time.monotonic() - self.last_telemetry <= 0.30)
+                safety_ok = bool(
+                    fresh and self.enable_sent and not self.failed and
+                    (int(telemetry.safety_flags) & 0x10) == 0)
+                elapsed = (time.monotonic() - self.match_started_monotonic)
+                return MatchState(
+                    elapsed_s=max(0.0, elapsed),
+                    state_age_s=(time.monotonic() - self.last_telemetry) if fresh else 999.0,
+                    robot_zone=zone,
+                    robot_location=location,
+                    safety_ok=safety_ok,
+                    localization_valid=self._localization_valid(),
+                    emergency_stop=self.failed or self.state in (
+                        "ERROR", "EMERGENCY_STOP", "MATCH_ENDED"),
+                    controller_connected=bool(
+                        fresh and telemetry.accepted_command_seq_valid and
+                        telemetry.cylinder_limits_valid and telemetry.stepper_limits_valid),
+                    carried_blocks=tuple(carried),
+                    earth_staged_l1=bool(mission.earth_staged_l1 or tower1_continuation),
+                    tower1_built=bool(mission.tower1_complete),
+                    tower1_verified=bool(mission.tower1_complete),
+                    earth_staged_l2=bool(mission.earth_staged_l2 or tower2_continuation),
+                    tower2_built=bool(mission.tower2_complete),
+                    tower2_verified=bool(mission.tower2_complete),
+                    sanctuary_completed=bool(mission.sanctuary_achieved),
+                    mustika_received=bool(mission.mustika_carried or self.ai_mustika_verified),
+                    mustika_placed=self.ai_mustika_verified,
+                    mustika_verified=self.ai_mustika_verified,
+                    extra_spots=tuple(self.ai_extra_spots),
+                    extra_spot_index=self.ai_extra_spot_index,
+                    extra_stage=self.ai_extra_stage,
+                )
+
+            def _localization_valid(self):
+                try:
+                    tf = self.tf_buffer.lookup_transform("map", "base_link", Time())
+                    tr = tf.transform.translation
+                    q = tf.transform.rotation
+                    yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                                     1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+                    self.ai_planner.observe_world("localization",
+                        {"x": float(tr.x), "y": float(tr.y), "z": float(tr.z),
+                         "yaw": yaw, "valid": True})
+                    return True
+                except Exception:
+                    self.ai_planner.observe_world("localization", {"valid": False})
+                    return False
+
+            def _ai_authorize_action(self, action_name):
+                expected_tasks = {
+                    "wait_direct_block_handover": TaskKind.RECEIVE_BLOCKS,
+                    "wait_post_mustika_earth_handover": TaskKind.RECEIVE_BLOCKS,
+                    "wait_post_mustika_earth_sky_handover": TaskKind.RECEIVE_BLOCKS,
+                    "stage_earth_at_l1": TaskKind.STAGE_EARTH,
+                    "stage_earth_at_l2": TaskKind.STAGE_EARTH,
+                    "build_tower1_next_layer": TaskKind.BUILD_TOWER,
+                    "place_tower1_earth_middle": TaskKind.BUILD_TOWER,
+                    "place_tower1_sky": TaskKind.BUILD_TOWER,
+                    "build_tower2_next_layer": TaskKind.BUILD_TOWER,
+                    "place_tower2_earth_middle": TaskKind.BUILD_TOWER,
+                    "place_tower2_sky": TaskKind.BUILD_TOWER,
+                    "verify_two_complete_towers_and_shared_area": TaskKind.ENTER_SANCTUARY,
+                    "support_mustika_for_direct_handover": TaskKind.RECEIVE_MUSTIKA,
+                    "place_mustika": TaskKind.PLACE_MUSTIKA,
+                    "place_post_mustika_earth_base": TaskKind.PLACE_EXTRA_BASE,
+                    "place_post_mustika_earth_middle": TaskKind.PLACE_EXTRA_MIDDLE,
+                    "place_post_mustika_sky": TaskKind.PLACE_EXTRA_TOP,
+                }
+                expected = expected_tasks.get(action_name)
+                if expected is None:
+                    return True
+                try:
+                    decision = self.ai_planner.decide(self._ai_match_state(action_name))
+                except Exception as exc:
+                    self.fail("Local AI could not construct a mission decision: " + str(exc))
+                    return False
+                world = self.ai_planner.world_snapshot()
+                fresh_sources = sorted(name for name, source in world["sources"].items()
+                                       if source["healthy"])
+                agent_trace = ",".join(
+                    "%s:%s" % (vote.agent, "allow" if vote.approved else "veto")
+                    for vote in self.ai_planner.last_agent_trace)
+                self.get_logger().info(
+                    "[AI-AGENTS] task=%s status=%s world=%.2f/1 degraded=%s "
+                    "sources=%s votes=%s reason=%s" % (
+                        decision.task.value, decision.status.value, world["confidence"],
+                        ",".join(world["degraded_sources"]), ",".join(fresh_sources),
+                        agent_trace, decision.reason))
+                if not self.ai_planner.authorizes(decision, expected):
+                    self.fail("Local AI vetoed %s: proposed %s/%s (%s)" % (
+                        action_name, decision.task.value, decision.status.value,
+                        decision.reason))
+                    return False
+                required_blocks = {
+                    "wait_direct_block_handover": {
+                        0: ("earth",), 1: ("earth", "sky"),
+                        2: ("earth",), 3: ("earth", "sky"),
+                    }.get(self.round),
+                    "wait_post_mustika_earth_handover": ("earth",),
+                    "wait_post_mustika_earth_sky_handover": ("earth", "sky"),
+                    "stage_earth_at_l1": ("earth",),
+                    "stage_earth_at_l2": ("earth",),
+                    "support_mustika_for_direct_handover": ("mustika",),
+                    "place_mustika": ("mustika",),
+                    "place_post_mustika_earth_base": ("earth",),
+                    "place_post_mustika_earth_middle": ("earth",),
+                    "place_post_mustika_sky": ("sky",),
+                }.get(action_name)
+                if required_blocks is not None and tuple(decision.blocks) != required_blocks:
+                    self.fail("Local AI block-inventory veto for %s: expected %s, planned %s" % (
+                        action_name, required_blocks, tuple(decision.blocks)))
+                    return False
+                return True
+
+            def _set_verification_evidence(self, source, samples, details=None):
+                self._last_verification = {
+                    "source": source, "samples": int(samples), "at": time.monotonic(),
+                    "details": details or {},
+                }
+
             def publish_event(self, name, payload=None):
+                accepted, explanation = self.ai_planner.confirm_result(
+                    name, self._last_verification)
+                if not accepted:
+                    self.fail("AI rejected unverified result %s: %s" % (name, explanation))
+                    return
+                if name in self.ai_planner.verified_results:
+                    self.get_logger().info("[AI-VERIFY] %s: %s" % (name, explanation))
+                    self._last_verification = None
                 msg = MissionEvent()
                 msg.name = name
                 msg.payload_json = json.dumps(payload or {}, separators=(",", ":"))
@@ -437,6 +789,16 @@ class FullMissionExecutorNode:
                 self.get_logger().info("Mission event %s %s" % (name, msg.payload_json))
 
             def on_state(self, msg):
+                self._latest_mission_state = msg
+                self.ai_planner.observe_world("mission", {
+                    "state": str(msg.state), "round": int(msg.transfer_round),
+                    "earth_carried": int(msg.earth_carried),
+                    "sky_carried": int(msg.sky_carried),
+                    "valid": True,
+                    "mustika_carried": bool(msg.mustika_carried),
+                    "tower1_complete": bool(msg.tower1_complete),
+                    "tower2_complete": bool(msg.tower2_complete),
+                })
                 self.state = msg.state
                 self.round = int(msg.transfer_round)
                 if msg.state in ("ERROR", "EMERGENCY_STOP", "MATCH_ENDED"):
@@ -445,11 +807,89 @@ class FullMissionExecutorNode:
             def on_telemetry(self, msg):
                 self.telemetry = msg
                 self.last_telemetry = time.monotonic()
+                self.last_range_sample_at = self.last_telemetry
+                self.ai_planner.observe_world("stm32", {
+                    "safety_flags": int(msg.safety_flags),
+                    "encoders_valid": bool(msg.encoders_valid),
+                    "imu_yaw_valid": bool(msg.imu_yaw_valid),
+                    "cylinder_limits_valid": bool(msg.cylinder_limits_valid),
+                    "stepper_limits_valid": bool(msg.stepper_limits_valid),
+                    "object_presence_valid": bool(msg.object_presence_valid),
+                    "object_presence_mask": int(msg.object_presence_mask),
+                    "accepted_command_seq_valid": bool(msg.accepted_command_seq_valid),
+                    "valid": bool(msg.encoders_valid and msg.imu_yaw_valid and
+                                  msg.cylinder_limits_valid and msg.stepper_limits_valid and
+                                  msg.object_presence_valid),
+                }, self.last_telemetry)
+                self.ai_planner.observe_world("motion", {
+                    # Firmware exposes encoder/IMU validity; its optional
+                    # body_velocity estimate is not populated yet.
+                    "valid": bool(msg.encoders_valid and msg.imu_yaw_valid),
+                    "encoders_valid": bool(msg.encoders_valid),
+                    "imu_yaw_valid": bool(msg.imu_yaw_valid),
+                    "body_velocity_valid": bool(msg.body_velocity_valid),
+                }, self.last_telemetry)
+                self.ai_planner.observe_world("actuator", {
+                    "valid": bool(msg.cylinder_limits_valid and msg.stepper_limits_valid and
+                                  msg.object_presence_valid),
+                    "cylinder_limits_valid": bool(msg.cylinder_limits_valid),
+                    "stepper_limits_valid": bool(msg.stepper_limits_valid),
+                    "object_presence_valid": bool(msg.object_presence_valid),
+                }, self.last_telemetry)
+
+            def on_map(self, msg):
+                cells = int(msg.info.width) * int(msg.info.height)
+                known = sum(value >= 0 for value in msg.data)
+                self.ai_planner.observe_world("map", {
+                    "width": int(msg.info.width), "height": int(msg.info.height),
+                    "resolution": float(msg.info.resolution),
+                    "known_cells": int(known),
+                    "valid": bool(cells > 0 and len(msg.data) == cells and known >= 20 and
+                                  math.isfinite(float(msg.info.resolution)) and
+                                  float(msg.info.resolution) > 0.0),
+                })
 
             def on_scan(self, msg):
                 good = [r for r in msg.ranges if msg.range_min <= r <= msg.range_max]
                 self.scan_valid = len(good) >= 20
                 self.scan_stamp = time.monotonic()
+                self.ai_planner.observe_world("lidar", {
+                    "valid": self.scan_valid,
+                    "valid_rays": len(good), "valid": self.scan_valid,
+                    "nearest_obstacle_m": min(good) if good else None,
+                }, self.scan_stamp)
+                self._update_navigation_speed(min(good) if good else None)
+
+            def _update_navigation_speed(self, nearest_obstacle_m):
+                """Cap Nav2 speed using live clearance, carried load and match time."""
+                message = SpeedLimit()
+                message.percentage = False
+                mission = self._latest_mission_state
+                navigation_active = bool(self.state and str(self.state).startswith("NAVIGATE_"))
+                if not navigation_active:
+                    message.speed_limit = 0.0  # Nav2 convention: remove temporary limit.
+                    self.speed_limit_pub.publish(message)
+                    return
+                if nearest_obstacle_m is None:
+                    message.speed_limit = 0.10
+                elif nearest_obstacle_m <= 0.45:
+                    message.speed_limit = 0.08
+                elif nearest_obstacle_m < 1.50:
+                    ratio = (nearest_obstacle_m - 0.45) / (1.50 - 0.45)
+                    message.speed_limit = 0.08 + ratio * (0.45 - 0.08)
+                else:
+                    message.speed_limit = 0.45
+                carrying = bool(mission and (mission.earth_carried or mission.sky_carried))
+                if carrying:
+                    message.speed_limit = min(message.speed_limit, 0.28)
+                remaining = 180.0
+                if self.match_started_monotonic is not None:
+                    remaining = max(0.0, 180.0 -
+                                    (time.monotonic() - self.match_started_monotonic))
+                if remaining <= 45.0 and not carrying and nearest_obstacle_m is not None and \
+                        nearest_obstacle_m >= 1.50:
+                    message.speed_limit = 0.50  # Never exceed the configured Nav2 maximum.
+                self.speed_limit_pub.publish(message)
 
             def _at_transfer_pose(self):
                 try:
@@ -466,6 +906,10 @@ class FullMissionExecutorNode:
                 try:
                     self.color = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
                     self.color_stamp = time.monotonic()
+                    self.ai_planner.observe_world("rgb", {
+                        "width": int(self.color.shape[1]), "height": int(self.color.shape[0]),
+                        "valid": bool(self.color.shape[0] > 0 and self.color.shape[1] > 0)
+                    }, self.color_stamp)
                 except Exception as exc:
                     self.get_logger().error("RGB frame rejected: %s" % exc)
 
@@ -477,6 +921,11 @@ class FullMissionExecutorNode:
                     else:
                         self.depth = raw.astype("float32")
                     self.depth_stamp = time.monotonic()
+                    self.ai_planner.observe_world("depth", {
+                        "width": int(self.depth.shape[1]), "height": int(self.depth.shape[0]),
+                        "valid_depth_pixels": int((self.depth > 0.1).sum()),
+                        "valid": bool(int((self.depth > 0.1).sum()) >= 20),
+                    }, self.depth_stamp)
                 except Exception as exc:
                     self.get_logger().error("Depth frame rejected: %s" % exc)
 
@@ -488,6 +937,16 @@ class FullMissionExecutorNode:
                     return
                 self.last_infer = now
                 self.detections = self.detector.detect(self.color, self.depth)
+                self.ai_planner.observe_world("vision", {
+                    "objects": [{
+                        "class": d.cls_name, "confidence": float(d.conf),
+                        "locked": bool(d.locked), "track_id": int(d.track_id),
+                        "xyz_robot": list(d.xyz_robot) if d.xyz_robot is not None else None,
+                        "pose_source": d.pose_src,
+                    } for d in self.detections],
+                    "active_classes": sorted(self.detector.active_classes),
+                    "valid": True,
+                }, now)
                 if self.waiting is not None and self.waiting.get("vision", True):
                     if self.waiting["predicate"](self.detections):
                         self.scene_frames += 1
@@ -502,12 +961,34 @@ class FullMissionExecutorNode:
                 if target_classes is not None:
                     self.detector.set_active_classes(target_classes)
                 self.waiting = {"label": label, "predicate": predicate, "vision": True,
-                                "callback": callback, "deadline": time.monotonic() + timeout}
+                                "callback": callback, "deadline": time.monotonic() + timeout,
+                                "target_classes": tuple(target_classes or ()),
+                                "recovery_attempts": 0}
                 self.scene_frames = 0
                 self.camera_scan_angles = list(CAMERA_SCAN_ANGLES_DEG)
                 self.camera_scan_active = True
                 self.camera_scan_settle_until = 0.0
                 self._send_next_camera_angle()
+
+            def _wait_for_ground_gap(self, callback, label):
+                """Require five fresh HCSR04 readings above 35 cm at an L1/L2 edge."""
+                if self.waiting is not None or self.pending is not None:
+                    self.fail("cannot check an L2 edge while another action is pending")
+                    return
+                self.waiting = {
+                    "label": label,
+                    "predicate": lambda _detections: bool(
+                        self.telemetry and self.telemetry.range_valid and
+                        time.monotonic() - self.last_range_sample_at <= 0.30 and
+                        int(self.telemetry.range_mm) > 350),
+                    "vision": False,
+                    "evidence_source": "range_sensor",
+                    "last_sample_at": self.last_range_sample_at,
+                    "callback": callback,
+                    "deadline": time.monotonic() + 30.0,
+                    "recovery_attempts": 0,
+                }
+                self.scene_frames = 0
 
             def _send_next_camera_angle(self):
                 if not self.camera_scan_active or self.pending is not None:
@@ -599,6 +1080,7 @@ class FullMissionExecutorNode:
                         (self.telemetry.object_presence_mask & bit)),
                     "callback": callback,
                     "deadline": time.monotonic() + 2.0,
+                    "recovery_attempts": 0,
                 }
                 self.scene_frames = 0
                 self.get_logger().info("Waiting for STM32 gripper switch: " + class_name)
@@ -634,7 +1116,9 @@ class FullMissionExecutorNode:
                 if target_classes is not None:
                     self.detector.set_active_classes(target_classes)
                 self.waiting = {"label": label, "predicate": predicate, "vision": True,
-                                "callback": callback, "deadline": time.monotonic() + timeout}
+                                "callback": callback, "deadline": time.monotonic() + timeout,
+                                "target_classes": tuple(target_classes or ()),
+                                "recovery_attempts": 0}
                 self.scene_frames = 0
                 self.get_logger().info("Waiting for vision proof: " + label)
 
@@ -700,6 +1184,8 @@ class FullMissionExecutorNode:
                     self.fail("STM32 rejected mission command: " + text)
                     return
                 if self.pending and text == self.pending.get("expected"):
+                    self._set_verification_evidence("stm32_command_ack", 1,
+                                                    {"status": text})
                     self._send_next_command()
                     return
                 expected = self.pending.get("expected") if self.pending else None
@@ -738,6 +1224,12 @@ class FullMissionExecutorNode:
                 self.disable_motion()
                 self.publish_event("EMERGENCY_STOP", {"detail": reason})
 
+            def _recovery_safety_ok(self):
+                t = self.telemetry
+                return bool(t and time.monotonic() - self.last_telemetry <= 0.30 and
+                            self.enable_sent and not self.failed and
+                            (int(t.safety_flags) & 0x10) == 0)
+
             def _telemetry_ready(self):
                 t = self.telemetry
                 now = time.monotonic()
@@ -759,6 +1251,8 @@ class FullMissionExecutorNode:
                     return
                 name = msg.name
                 self.get_logger().info("Mission action: " + name)
+                if not self._ai_authorize_action(name):
+                    return
                 if name == "stop_and_self_check":
                     self.disable_motion()
                     self.selfcheck_started = time.monotonic()
@@ -934,16 +1428,16 @@ class FullMissionExecutorNode:
                     def start_climb():
                         self._begin_commands(["LEO_CAU_THANG"],
                                              lambda: self.publish_event("L2_REACHED"))
-                    self._scan_for_scene("stairs at L1", self._stairs_visible, start_climb,
-                                         timeout=30.0, target_classes=("stairs",))
+                    self._wait_for_ground_gap(start_climb,
+                                              "HCSR04 confirms the L2 edge")
                     return
                 if name in ("descend_to_l1_for_round4", "descend_to_l1_for_mustika",
                             "descend_to_l1_for_post_mustika_transfer"):
                     def start_descent():
                         self._begin_commands(["XUONG"],
                                              lambda: self.publish_event("L1_REACHED"))
-                    self._scan_for_scene("stairs at L2", self._stairs_visible, start_descent,
-                                         timeout=30.0, target_classes=("stairs",))
+                    self._wait_for_ground_gap(start_descent,
+                                              "HCSR04 confirms the L1 edge for descent")
                     return
                 if name == "stop_and_report_error":
                     self.fail(str(payload.get("detail", "task manager error")))
@@ -951,6 +1445,8 @@ class FullMissionExecutorNode:
                 self.fail("no executor mapping for MissionAction: " + name)
 
             def _selfcheck_ok(self):
+                self._set_verification_evidence("sensor_fleet", 5,
+                                                {"telemetry": True, "lidar": True})
                 self.waiting = None
                 self.publish_event("SELF_CHECK_OK")
                 # Fully automatic start after successful preflight; no Space key.
@@ -1077,9 +1573,6 @@ class FullMissionExecutorNode:
                 # the placement-area marker hidden behind the blocks.
                 return len(groups) >= 2
 
-            def _stairs_visible(self, dets):
-                return any(d.cls_name == "stairs" and d.locked for d in dets)
-
             def _mustika_visible(self, dets):
                 _, _, _, mustikas, _ = self._scene_classes_in_area(dets)
                 return any(d.locked and d.pose_src == "depth" for d in mustikas)
@@ -1105,6 +1598,10 @@ class FullMissionExecutorNode:
             def on_tick(self):
                 if self.failed:
                     return
+                self.ai_planner.observe_world("route", {
+                    "valid": bool(self.retreat_client.server_is_ready()),
+                    "navigate_to_pose_ready": bool(self.retreat_client.server_is_ready()),
+                })
                 self._infer()
                 now = time.monotonic()
                 if self.auto_start_due and now >= self.auto_start_due:
@@ -1119,17 +1616,68 @@ class FullMissionExecutorNode:
                                              timeout=60.0, target_classes=("mustika",))
                 if self.waiting is not None:
                     if not self.waiting.get("vision", True):
-                        self.scene_frames = self.scene_frames + 1 if self.waiting["predicate"](self.detections) else 0
+                        if self.waiting.get("evidence_source") == "range_sensor":
+                            sample_at = self.last_range_sample_at
+                            fresh_sample = (sample_at > self.waiting.get("last_sample_at", 0.0) and
+                                            now - sample_at <= 0.30)
+                            if fresh_sample:
+                                self.waiting["last_sample_at"] = sample_at
+                                self.scene_frames = self.scene_frames + 1 if \
+                                    self.waiting["predicate"](self.detections) else 0
+                        else:
+                            self.scene_frames = self.scene_frames + 1 if \
+                                self.waiting["predicate"](self.detections) else 0
                     if self.scene_frames >= 5:
-                        callback = self.waiting["callback"]
+                        completed_wait = self.waiting
+                        callback = completed_wait["callback"]
+                        if completed_wait.get("vision", True):
+                            self._set_verification_evidence("rgbd_scene", self.scene_frames, {
+                                "label": completed_wait["label"],
+                                "target_classes": list(completed_wait.get("target_classes", ())),
+                                "objects": [d.cls_name for d in self.detections if d.locked],
+                            })
+                        else:
+                            evidence_source = completed_wait.get(
+                                "evidence_source", "stm32_object_switch")
+                            details = {
+                                "label": completed_wait["label"],
+                                "presence_mask": int(self.telemetry.object_presence_mask)
+                                    if self.telemetry else 0,
+                            }
+                            if evidence_source == "range_sensor":
+                                details["range_mm"] = int(self.telemetry.range_mm)
+                            self._set_verification_evidence(evidence_source,
+                                                            self.scene_frames, details)
                         self.waiting = None
                         self.camera_scan_active = False
                         self.camera_scan_angles = []
                         callback()
                     elif now >= self.waiting["deadline"]:
-                        label = self.waiting["label"]
-                        self.waiting = None
-                        self.fail("timeout waiting for verified " + label)
+                        waiting = self.waiting
+                        recovery = self.ai_planner.recover(
+                            "verification_timeout", int(waiting.get("recovery_attempts", 0)),
+                            command_in_flight=self.pending is not None,
+                            safety_ok=self._recovery_safety_ok())
+                        if recovery.retry_observation_only:
+                            waiting["recovery_attempts"] += 1
+                            waiting["deadline"] = now + (8.0 if waiting.get("vision", True) else 1.0)
+                            self.scene_frames = 0
+                            if waiting.get("vision", True):
+                                classes = waiting.get("target_classes", ())
+                                if classes:
+                                    self.detector.set_active_classes(classes)
+                                self.camera_scan_angles = list(CAMERA_SCAN_ANGLES_DEG)
+                                self.camera_scan_active = True
+                                self.camera_scan_settle_until = 0.0
+                                self._send_next_camera_angle()
+                            self.get_logger().warning(
+                                "[AI-RECOVERY] %s; retrying observation only (1/1)" %
+                                recovery.reason)
+                        else:
+                            label = waiting["label"]
+                            self.waiting = None
+                            self.get_logger().error("[AI-RECOVERY] stop: " + recovery.reason)
+                            self.fail("verification timeout: " + label)
                 if (self.camera_scan_active and self.pending is None and
                         now >= self.camera_scan_settle_until):
                     self._send_next_camera_angle()
@@ -1150,6 +1698,8 @@ def parse_args(argv=None):
     parser.add_argument("--stm32-ip", default=STM32_IP)
     parser.add_argument("--motion-port", type=int, default=MOTION_PORT)
     parser.add_argument("--show-strategy", action="store_true")
+    parser.add_argument("--ai-status", action="store_true",
+                        help="bao cao local AI offline; khong mo ROS/camera/network")
     parser.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="khong arm /br/enable; chi chay preflight")
     parser.add_argument("--no-bringup", action="store_true", help="ket noi ROS 2 da chay san")
@@ -1169,16 +1719,25 @@ def _start_bringup() -> subprocess.Popen | None:
                "enable_udp_bridge:=true", "enable_task_manager:=true",
                "enable_camera:=true", "enable_vision:=false",
                "enable_lidar_monitor:=true", "enable_localization:=true",
-               "enable_navigation:=true", "enable_slam:=false"]
+               "enable_navigation:=true", "enable_slam:=true"]
     try:
         env = os.environ.copy()
         env["BR_VISION_DIR"] = str(VISION_DIR)
         env["BR_VISION_CONFIG"] = str(CAMERA_CONFIG)
-        env["BR_DEPTH_DUMP"] = str(VISION_DIR / "depth_dump")
+        depth_dump = resolve_depth_dump()
+        if depth_dump is None:
+            raise RuntimeError("BR_DEPTH_DUMP/depth_dump binary was not found")
+        env["BR_DEPTH_DUMP"] = str(depth_dump)
         openni_lib_dir = resolve_openni_lib_dir()
         if openni_lib_dir is not None:
             env["BR_OPENNI2_PATH"] = str(openni_lib_dir)
-        return subprocess.Popen(command, cwd=ROOT, env=env)
+        # The shell loads ROS even when the operator ran only `python3 Robocon.py`.
+        shell = "source %s && source %s && exec %s" % (
+            shlex.quote(str(Path(os.environ.get("BR_ROS_SETUP", "/opt/ros/lyrical/setup.bash")))),
+            shlex.quote(str(BR_ROS_ROOT / "install" / "setup.bash")),
+            " ".join(shlex.quote(part) for part in command),
+        )
+        return subprocess.Popen(["bash", "-lc", shell], cwd=ROOT, env=env)
     except OSError as exc:
         raise RuntimeError("khong khoi dong duoc ROS bringup; hay source ROS 2 va ros2_ws/install truoc: " + str(exc)) from exc
 
@@ -1186,9 +1745,17 @@ def _start_bringup() -> subprocess.Popen | None:
 def main(argv=None) -> int:
     global yaml, BlockDetector
     args = parse_args(argv)
+    ai_compute = configure_local_ai_compute()
     if args.show_strategy:
         print_strategy()
         return 0
+    if args.ai_status:
+        return print_local_ai_status()
+    try:
+        _bootstrap_ros_environment(args)
+    except RuntimeError as exc:
+        print("[STARTUP BLOCKED]", exc)
+        return 2
     try:
         import yaml as yaml_module
     except Exception as exc:
@@ -1201,6 +1768,8 @@ def main(argv=None) -> int:
         for error in errors:
             print(" -", error)
         return 2
+    print("[AI-LOCAL] brain=robot_brain_v1 device=%s torch_threads=%s interop=%s" %
+          (ai_compute["device"], ai_compute["cpu_threads"], ai_compute["interop_threads"]))
     blockers = full_strategy_blockers()
     if blockers:
         print("[PREFLIGHT BLOCKED] Chua gui lenh dieu khien:")

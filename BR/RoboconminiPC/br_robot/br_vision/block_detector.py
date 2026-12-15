@@ -187,16 +187,41 @@ class BlockDetector:
         self.model = YOLO(w)
         calibration = self.cfg.get("calibration") or {}
         self.geometry_calibrated = calibration.get("confirmed") is True
-        dev = self.cfg.get("device", "auto")
-        if dev == "auto":                 # co GPU NVIDIA thi dung, khong thi CPU
+        dev = os.environ.get("BR_AI_DEVICE", self.cfg.get("device", "auto"))
+        self.torch_threads = max(1, int(os.environ.get(
+            "BR_AI_CPU_THREADS", os.cpu_count() or 1)))
+        self.torch_interop_threads = max(1, int(os.environ.get(
+            "BR_AI_INTEROP_THREADS", min(4, self.torch_threads))))
+        if dev == "auto":
             try:
                 import torch
-                dev = 0 if torch.cuda.is_available() else "cpu"
+                torch.set_num_threads(self.torch_threads)
+                try:
+                    torch.set_num_interop_threads(self.torch_interop_threads)
+                except RuntimeError:
+                    # Another local Torch model may have initialized the pool.
+                    pass
+                if torch.cuda.is_available():
+                    dev = 0
+                elif hasattr(torch, "xpu") and torch.xpu.is_available():
+                    dev = "xpu:0"
+                else:
+                    dev = "cpu"
             except Exception:
                 dev = "cpu"
+        else:
+            try:
+                import torch
+                torch.set_num_threads(self.torch_threads)
+                try:
+                    torch.set_num_interop_threads(self.torch_interop_threads)
+                except RuntimeError:
+                    pass
+            except Exception:
+                pass
         self.device = dev
         self.half = (dev != "cpu") and bool(self.cfg.get("half", True))
-        print(f"YOLO chay tren: {'GPU' if dev != 'cpu' else 'CPU'}  (imgsz={self.cfg.get('imgsz', 640)})")
+        print(f"YOLO chay tren: {dev} threads={self.torch_threads}  (imgsz={self.cfg.get('imgsz', 640)})")
         self.imgsz = int(self.cfg.get("imgsz", 640))
         self.conf = float(self.cfg.get("conf", 0.4))
         self.roi = self.cfg.get("roi")  # [x, y, w, h] or None

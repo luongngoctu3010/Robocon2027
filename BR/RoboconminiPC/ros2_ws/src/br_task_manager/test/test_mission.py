@@ -53,7 +53,8 @@ class MissionTest(unittest.TestCase):
         self.m.handle({"name": "TOWER2_EARTH_MIDDLE_PLACED"}, self.next_time())
         self.m.handle({"name": "TOWER2_COMPLETE"}, self.next_time())
 
-    def test_happy_path_enforces_two_towers_before_mustika(self):
+    def test_happy_path_enforces_two_towers_then_waits_when_no_extra_spots_exist(self):
+        self.m.post_mustika_spot_count = 0
         self.run_two_towers_to_sanctuary()
         self.assertEqual(self.m.state, State.CHECK_SANCTUARY)
         self.assertEqual(self.m.handle({"name": "SANCTUARY_VERIFIED", "complete_towers": 2,
@@ -64,8 +65,13 @@ class MissionTest(unittest.TestCase):
         self.climb_to_l2()
         self.m.handle({"name": "ARRIVED_CENTRAL_PILLAR"}, self.next_time())
         self.m.handle({"name": "MUSTIKA_ENSHRINED", "stable_in_receptacle": True}, self.next_time())
-        self.assertEqual(self.m.state, State.MISSION_COMPLETE)
+        self.assertEqual(self.m.state, State.NAVIGATE_STAIRS_L2)
         self.assertFalse(self.m.mustika_carried)
+        self.descend_to_l1()
+        self.assertEqual(self.m.state, State.POST_MUSTIKA_WAITING_FOR_SPOTS)
+        self.assertEqual(self.m.tick(self.m.match_started_at + 180.0)[0]["action"],
+                         "stop_match_timer_expired")
+        self.assertEqual(self.m.state, State.MATCH_ENDED)
 
     def test_rejects_wrong_initial_handover(self):
         self.go_to_transfer()
@@ -152,6 +158,22 @@ class MissionTest(unittest.TestCase):
                        "tower2_base_complete": False, "tower2_middle_complete": False,
                        "tower2_complete": False}, self.next_time())
         self.assertEqual(self.m.state, State.SELF_CHECK)
+
+    def test_recovery_accepts_post_mustika_transfer_descent(self):
+        event = {
+            "name": "RECOVER", "safety_ok": True, "mission_reconciled": True,
+            "resume_state": "DESCEND_TO_L1", "transfer_round": 4,
+            "earth_carried": 0, "sky_carried": 0, "mustika_carried": False,
+            "sanctuary_achieved": True, "earth_staged_l1": False,
+            "earth_staged_l2": False, "tower1_earth_complete": True,
+            "tower1_complete": True, "tower2_base_complete": True,
+            "tower2_middle_complete": True, "tower2_complete": True,
+            "l1_destination": "post_mustika_transfer",
+        }
+        self.m.state = State.ERROR
+        actions = self.m.handle(event, self.next_time())
+        self.assertEqual(self.m.state, State.DESCEND_TO_L1)
+        self.assertEqual(actions[0]["action"], "resume_reconciled_phase")
 
     def test_match_timeout_stops_at_three_minutes(self):
         self.m.handle({"name": "SELF_CHECK_OK"}, self.next_time())

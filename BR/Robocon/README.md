@@ -19,3 +19,8 @@ These tests cover protocol serialization, safety policy, source/pin-map consiste
 ## Configuration and license
 
 Keep `Robocon.ioc`, active pin allocation, and `Documentation/STM32_PIN_MAP_105.md` synchronized. Unassigned legacy pins are not reserved hardware wiring. No redistribution license has been selected; ask the project owner before adding a license grant.
+
+
+## MiniPC AI boundary
+
+The MiniPC runs local perception and high-level strategy in `Robocon.py`. It sends only the existing validated motion/mission protocol over Ethernet/UDP. The STM32 remains the deterministic low-level controller for motion, servos, steppers, actuator sequences, watchdogs, and safety latching. AI output must never bypass the STM32 command parser or safety manager. Changes to strategy or AI do not commission wiring: `PNEUMATIC_IO_COMMISSIONED` and `SAFETY_IO_COMMISSIONED` stay disabled until the physical checks described above are completed.

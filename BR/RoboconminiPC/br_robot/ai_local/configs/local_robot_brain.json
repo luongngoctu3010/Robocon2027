@@ -1,0 +1,11 @@
+{
+  "profile": "br-robocon-local",
+  "local_only": true,
+  "strategy_module": "br_ai_core.strategy_v1.planner.StrategicPlanner",
+  "vision_backend": "auto",
+  "cpu_threads": 8,
+  "cpu_interop_threads": 4,
+  "reserve_logical_cpus": 0,
+  "allow_raw_actuator_commands": false,
+  "require_verified_state": true
+}

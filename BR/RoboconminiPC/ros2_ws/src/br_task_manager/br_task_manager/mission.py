@@ -196,6 +196,10 @@ class MissionMachine:
             if self.l1_destination == "mustika":
                 return self._transition(State.WAIT_MUSTIKA, now, "navigate_transfer_and_wait_for_tr_handover")
             if self.l1_destination == "post_mustika_transfer":
+                if self.post_mustika_spot_index >= self.post_mustika_spot_count:
+                    return self._transition(
+                        State.POST_MUSTIKA_WAITING_FOR_SPOTS, now,
+                        "wait_for_match_end_after_all_configured_spots_used")
                 return self._transition(State.NAVIGATE_POST_MUSTIKA_TRANSFER, now,
                                         "navigate_transfer_for_post_mustika_earth")
             return self._error("L1 reached without a valid return route", now)
@@ -420,7 +424,7 @@ class MissionMachine:
                 (resume_state in (State.NAVIGATE_STAIRS_L1, State.CLIMB_TO_L2) and
                  l2_destination not in ("earth_stage", "tower2", "central_pillar")) or
                 (resume_state in (State.NAVIGATE_STAIRS_L2, State.DESCEND_TO_L1) and
-                 l1_destination not in ("round4", "mustika"))):
+                 l1_destination not in ("round4", "mustika", "post_mustika_transfer"))):
 
             return []
         self.state = resume_state

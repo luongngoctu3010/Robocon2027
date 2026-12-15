@@ -21,6 +21,8 @@ class RosMessagesTest(unittest.TestCase):
         self.assertEqual(message.range_mm, 0)
         self.assertTrue(message.stepper_limits_valid)
         self.assertEqual(message.stepper_limit_mask, 5)
+        self.assertFalse(message.object_presence_valid)
+        self.assertEqual(message.object_presence_mask, 0)
 
 
 if __name__ == "__main__":

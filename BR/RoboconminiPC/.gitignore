@@ -25,3 +25,8 @@ br_vision_v3/br_vision/depth_dump
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local RL environment, logs, and learned navigation artifacts
+.venv-rl/
+br_robot/ai_local/rl/runs/
+br_robot/ai_local/rl/logs/
