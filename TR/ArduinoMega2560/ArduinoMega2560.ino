@@ -34,7 +34,12 @@
 
 #include <Arduino.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+// Set to 1 when tuning motor PID telemetry over USB Serial.
+#define ENABLE_PID_DEBUG 0
 
 // =====================================================
 // MOTOR 1 - TRUOC PHAI
@@ -98,16 +103,16 @@
 #define M4_ENC_B 41
 
 // Three double-coil 5/2 valves. Each pair is one valve:
-// D30/D31 = upper gripper, D32/D33 = middle gripper,
-// D34/D35 = lower gripper. Coil A grips; coil B releases.
+// D30/D31 = valve 1 (cylinder 1), D32/D33 = valve 2 (cylinder 2),
+// D34/D35 = valve 3 (cylinder 3). Coil A retracts (thu); coil B releases (nha).
 const uint8_t VALVE_COIL_PINS[3][2] = {
     {30, 31},
     {32, 33},
     {34, 35}
 };
+const uint8_t VALVE_ACTIVE_LEVEL = HIGH;
+const uint8_t VALVE_INACTIVE_LEVEL = LOW;
 
-// Double-coil valve pulse length; adjust to the valve manufacturer's spec.
-const unsigned long VALVE_PULSE_MS = 200;
 const uint32_t BUTTON_UPPER_GRIP = 1UL;
 const uint32_t BUTTON_UPPER_RELEASE = 2UL;
 const uint32_t BUTTON_MIDDLE_GRIP = 8UL;
@@ -119,10 +124,10 @@ const uint32_t BUTTON_LOWER_RELEASE = 128UL;
 // PS2 DATA
 // =====================================================
 
-int LX = 128;
-int LY = 128;
-int RX = 128;
-int RY = 128;
+int LX = 127;
+int LY = 127;
+int RX = 127;
+int RY = 127;
 uint32_t BUTTONS = 0;
 
 // =====================================================
@@ -142,11 +147,8 @@ unsigned long lastPacketTime = 0;
 const unsigned long WATCHDOG_TIMEOUT = 300;
 bool watchdogExpired = false;
 
-uint32_t previousButtons = 0;
-bool valveButtonsArmed = false;
-int8_t activeValve = -1;
-uint8_t activeValveCoil = 0;
-unsigned long valvePulseStarted = 0;
+// -1 = unlatched (both coils LOW at boot), 0 = coil A active, 1 = coil B active.
+int8_t valveActiveCoil[3] = {-1, -1, -1};
 
 // =====================================================
 // CONTROL
@@ -277,6 +279,12 @@ int pidPWM[4] = {
 unsigned long lastPIDTime = 0;
 unsigned long lastDebugTime = 0;
 unsigned long lastCommandDebugTime = 0;
+int lastPrintedLX = 127;
+int lastPrintedLY = 127;
+int lastPrintedRX = 127;
+int lastPrintedRY = 127;
+uint32_t lastPrintedButtons = 0;
+bool hasPrintedCommand = false;
 
 // =====================================================
 // ENCODER ISR
@@ -461,11 +469,10 @@ void stopAllValves()
 {
     for (uint8_t valve = 0; valve < 3; ++valve)
     {
-        digitalWrite(VALVE_COIL_PINS[valve][0], LOW);
-        digitalWrite(VALVE_COIL_PINS[valve][1], LOW);
+        digitalWrite(VALVE_COIL_PINS[valve][0], VALVE_INACTIVE_LEVEL);
+        digitalWrite(VALVE_COIL_PINS[valve][1], VALVE_INACTIVE_LEVEL);
+        valveActiveCoil[valve] = -1;
     }
-
-    activeValve = -1;
 }
 
 void initializeValves()
@@ -479,59 +486,27 @@ void initializeValves()
     stopAllValves();
 }
 
-bool startValvePulse(uint8_t valve, uint8_t coil)
+void setValveState(uint8_t valve, uint8_t coil)
 {
-    if (valve >= 3 || coil > 1 || activeValve >= 0)
-    {
-        return false;
-    }
-
-    // Break-before-make: never energize both coils on one valve together.
-    digitalWrite(VALVE_COIL_PINS[valve][0], LOW);
-    digitalWrite(VALVE_COIL_PINS[valve][1], LOW);
-    digitalWrite(VALVE_COIL_PINS[valve][coil], HIGH);
-
-    activeValve = static_cast<int8_t>(valve);
-    activeValveCoil = coil;
-    valvePulseStarted = millis();
-    return true;
-}
-
-void updateValvePulse()
-{
-    if (activeValve < 0 ||
-        millis() - valvePulseStarted < VALVE_PULSE_MS)
+    if (valve >= 3 || coil > 1)
     {
         return;
     }
 
-    digitalWrite(
-        VALVE_COIL_PINS[activeValve][activeValveCoil],
-        LOW);
-    activeValve = -1;
+    if (valveActiveCoil[valve] == static_cast<int8_t>(coil))
+    {
+        return;
+    }
+
+    // Break-before-make: turn off the opposite coil before energizing target coil.
+    const uint8_t oppositeCoil = (coil == 0) ? 1 : 0;
+    digitalWrite(VALVE_COIL_PINS[valve][oppositeCoil], VALVE_INACTIVE_LEVEL);
+    digitalWrite(VALVE_COIL_PINS[valve][coil], VALVE_ACTIVE_LEVEL);
+    valveActiveCoil[valve] = static_cast<int8_t>(coil);
 }
 
 void processValveButtons()
 {
-    if (!valveButtonsArmed)
-    {
-        previousButtons = BUTTONS;
-        if (BUTTONS == 0)
-        {
-            valveButtonsArmed = true;
-        }
-        return;
-    }
-
-    const uint32_t risingEdges = BUTTONS & ~previousButtons;
-    previousButtons = BUTTONS;
-
-    // Ignore button transitions while a valve coil is being pulsed.
-    if (activeValve >= 0)
-    {
-        return;
-    }
-
     const uint32_t gripMasks[3] = {
         BUTTON_UPPER_GRIP,
         BUTTON_MIDDLE_GRIP,
@@ -545,23 +520,22 @@ void processValveButtons()
 
     for (uint8_t valve = 0; valve < 3; ++valve)
     {
-        const bool gripPressed = (risingEdges & gripMasks[valve]) != 0;
-        const bool releasePressed = (risingEdges & releaseMasks[valve]) != 0;
+        const bool gripPressed = (BUTTONS & gripMasks[valve]) != 0;
+        const bool releasePressed = (BUTTONS & releaseMasks[valve]) != 0;
 
-        // Ambiguous simultaneous A/B input leaves the valve untouched.
+        // Ignore simultaneous A/B input on one valve; otherwise latch and hold
+        // state until the opposite command arrives.
         if (gripPressed && releasePressed)
         {
             continue;
         }
         if (gripPressed)
         {
-            startValvePulse(valve, 0);
-            return;
+            setValveState(valve, 0);
         }
-        if (releasePressed)
+        else if (releasePressed)
         {
-            startValvePulse(valve, 1);
-            return;
+            setValveState(valve, 1);
         }
     }
 }
@@ -620,7 +594,7 @@ void enableDrivers()
 
 int axisToSpeed(int value)
 {
-    int speed = value - 128;
+    int speed = value - 127;
 
     // DEADZONE
     if (abs(speed) < DEADZONE)
@@ -699,10 +673,10 @@ void mecanumControl()
 
     if (maxValue > MAX_SPEED)
     {
-        M1 = M1 * MAX_SPEED / maxValue;
-        M2 = M2 * MAX_SPEED / maxValue;
-        M3 = M3 * MAX_SPEED / maxValue;
-        M4 = M4 * MAX_SPEED / maxValue;
+        M1 = static_cast<int>(static_cast<long>(M1) * MAX_SPEED / maxValue);
+        M2 = static_cast<int>(static_cast<long>(M2) * MAX_SPEED / maxValue);
+        M3 = static_cast<int>(static_cast<long>(M3) * MAX_SPEED / maxValue);
+        M4 = static_cast<int>(static_cast<long>(M4) * MAX_SPEED / maxValue);
     }
 
     // =================================================
@@ -902,7 +876,7 @@ void printPIDDebug()
 // =====================================================
 // PARSE UART
 //
-// Packet: LX,LY,RX,RY,BUTTONS\n
+// Packet: LX,LY,RX,RY,BUTTONS\n or (LX,LY,RX,RY,BUTTONS)\n
 // Axis values are 0..255. BUTTONS is a 32-bit button bitmask.
 // Invalid packets do not refresh the motion watchdog.
 // =====================================================
@@ -925,7 +899,7 @@ bool parseUnsignedField(
             return false;
         }
 
-        const uint8_t digit = static_cast<uint8_t>(*p - '0');
+        const uint32_t digit = static_cast<uint32_t>(*p - '0');
         if (parsed > (maxValue - digit) / 10UL)
         {
             return false;
@@ -937,32 +911,120 @@ bool parseUnsignedField(
     return true;
 }
 
-bool parseCommand(char *line)
+void printCommandDebug()
 {
-    char *fields[5];
-    char *savePointer = nullptr;
-    char *token = strtok_r(line, ",", &savePointer);
-    uint8_t count = 0;
+    const unsigned long now = millis();
+    const bool changed = !hasPrintedCommand ||
+                         LX != lastPrintedLX ||
+                         LY != lastPrintedLY ||
+                         RX != lastPrintedRX ||
+                         RY != lastPrintedRY ||
+                         BUTTONS != lastPrintedButtons;
+    const bool buttonChanged = !hasPrintedCommand || BUTTONS != lastPrintedButtons;
+    const bool isNeutral = (LX == 127 && LY == 127 && RX == 127 && RY == 127);
+    const bool wasNeutral = hasPrintedCommand &&
+                            (lastPrintedLX == 127 && lastPrintedLY == 127 &&
+                             lastPrintedRX == 127 && lastPrintedRY == 127);
+    const bool intervalElapsed = (now - lastCommandDebugTime >= DEBUG_INTERVAL_MS);
 
-    while (token != nullptr && count < 5)
+    if (!buttonChanged && !(isNeutral && !wasNeutral) &&
+        !(changed && (now - lastCommandDebugTime >= 50UL)) && !intervalElapsed)
     {
-        fields[count++] = token;
-        token = strtok_r(nullptr, ",", &savePointer);
+        return;
     }
 
-    if (count != 5 || token != nullptr)
+    char serialLine[48];
+    const int len = snprintf(
+        serialLine,
+        sizeof(serialLine),
+        "(%d,%d,%d,%d,%lu)\n",
+        LX,
+        LY,
+        RX,
+        RY,
+        static_cast<unsigned long>(BUTTONS)
+    );
+    if (len > 0 && len < static_cast<int>(sizeof(serialLine)))
+    {
+        Serial.print(serialLine);
+    }
+
+    lastPrintedLX = LX;
+    lastPrintedLY = LY;
+    lastPrintedRX = RX;
+    lastPrintedRY = RY;
+    lastPrintedButtons = BUTTONS;
+    hasPrintedCommand = true;
+    lastCommandDebugTime = now;
+}
+
+// Parse five comma-separated unsigned decimal fields, optionally wrapped in (...).
+// Empty fields, extra fields, signs, spaces and overflow are rejected.
+bool parseCommand(char *line)
+{
+    if (line == nullptr || *line == '\0')
+    {
+        return false;
+    }
+
+    char *start = line;
+    while (*start == ' ' || *start == '\t')
+    {
+        ++start;
+    }
+
+    size_t len = strlen(start);
+    while (len > 0 && (start[len - 1] == ' ' || start[len - 1] == '\t'))
+    {
+        start[--len] = '\0';
+    }
+
+    if (len >= 2 && start[0] == '(' && start[len - 1] == ')')
+    {
+        start[len - 1] = '\0';
+        ++start;
+        len -= 2;
+    }
+
+    if (len == 0)
     {
         return false;
     }
 
     uint32_t values[5] = {0, 0, 0, 0, 0};
+    char *fieldStart = start;
+
     for (uint8_t i = 0; i < 5; ++i)
     {
-        const uint32_t maxValue = (i < 4) ? 255UL : UINT32_MAX;
-        if (!parseUnsignedField(fields[i], maxValue, values[i]))
+        char *comma = strchr(fieldStart, ',');
+        if (i < 4)
+        {
+            if (comma == nullptr)
+            {
+                return false;
+            }
+            *comma = '\0';
+        }
+        else if (comma != nullptr)
         {
             return false;
         }
+
+        const uint32_t maxValue = (i < 4) ? 255UL : UINT32_MAX;
+        if (!parseUnsignedField(fieldStart, maxValue, values[i]))
+        {
+            return false;
+        }
+
+        if (i < 4)
+        {
+            fieldStart = comma + 1;
+        }
+    }
+
+    if (watchdogExpired)
+    {
+        resetPID();
     }
 
     LX = static_cast<int>(values[0]);
@@ -973,20 +1035,8 @@ bool parseCommand(char *line)
     lastPacketTime = millis();
     watchdogExpired = false;
 
-    if (millis() - lastCommandDebugTime >= DEBUG_INTERVAL_MS)
-    {
-        lastCommandDebugTime = millis();
-        Serial.print("PS2 LX/LY/RX/RY/BUTTONS=");
-        Serial.print(LX);
-        Serial.print(',');
-        Serial.print(LY);
-        Serial.print(',');
-        Serial.print(RX);
-        Serial.print(',');
-        Serial.print(RY);
-        Serial.print(',');
-        Serial.println(static_cast<unsigned long>(BUTTONS));
-    }
+    processValveButtons();
+    printCommandDebug();
 
     return true;
 }
@@ -1001,8 +1051,8 @@ void setup()
     Serial.begin(115200);
 
     // UART1
-    // D18 = TX1
-    // D19 = RX1
+    // D18 = TX1 (not connected to ESP32)
+    // D19 = RX1 (from ESP32 GPIO17)
     Serial1.begin(115200);
 
     // All pneumatic coils remain de-energized at boot.
@@ -1126,14 +1176,18 @@ void setup()
     Serial.println("M3 A=D20 B=D40");
     Serial.println("M4 A=D21 B=D41");
 
-    Serial.println("Valve coils: upper D30/D31, middle D32/D33, lower D34/D35");
-    Serial.println("PS2 button masks: 1/2, 8/16, 64/128 (grip/release)");
-    Serial.println("Valve command is a 200 ms single-coil pulse.");
+    Serial.println("Valve coils: cyl1 D30(A)/D31(B), cyl2 D32(A)/D33(B), cyl3 D34(A)/D35(B)");
+    Serial.println("PS2 button masks: 1/2, 8/16, 64/128 (thu/nha)");
+    Serial.println("Valve outputs latch and hold state until opposite command.");
 
     Serial.println();
 
+#if ENABLE_PID_DEBUG
     Serial.println("PID debug format:");
     Serial.println("TargetRPM/RealRPM/Error/PWM");
+#else
+    Serial.println("Serial packet format: (LX,LY,RX,RY,n)");
+#endif
 
     Serial.println();
     Serial.println("Waiting ESP32...");
@@ -1195,17 +1249,11 @@ void loop()
         {
             stopAll();
             resetPID();
-            stopAllValves();
             BUTTONS = 0;
-            previousButtons = 0;
-            valveButtonsArmed = false;
             watchdogExpired = true;
         }
         return;
     }
-
-    updateValvePulse();
-    processValveButtons();
 
     // =================================================
     // MECANUM TARGET
@@ -1219,9 +1267,11 @@ void loop()
 
     updatePID();
 
+#if ENABLE_PID_DEBUG
     // =================================================
     // PID SERIAL DEBUG
     // =================================================
 
     printPIDDebug();
+#endif
 }
