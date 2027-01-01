@@ -1,0 +1,51 @@
+# Verify on the real robot before setting commissioned to true.
+commissioned: false
+geometry:
+  # Robot frame: x forward, y left, z up; all values in metres.
+  grip_center_x: 0.20
+  grip_center_y: 0.20
+  grip_center_z: 0.20
+  # Distance from robot origin to the jaw contact plane.
+  jaw_tip_x: 0.20
+  # Measure the block centre while held. Gripper location alone may differ.
+  held_block_center_x: null
+  held_block_center_y: null
+  held_block_yaw_deg: null
+  camera_x: 0.0       # Measure the camera optical centre from the robot origin.
+  camera_y: 0.0
+  camera_z: 0.50
+  camera_roll_deg: 0.0
+  camera_pitch_deg: 0.0
+  camera_yaw_at_center_deg: 0.0
+  block_size_m: 0.35
+camera:
+  center_us: 1500     # Calibrate the 90-degree forward position.
+  us_per_left_degree: 10.0  # Signed, measure on the real servo.
+  scan_deg: [0, 25, -25, 45, -45]
+odometry:
+  # Required near-camera fallback. All values require measured calibration.
+  counts_per_meter: null
+  track_m: null
+  encoder_signs: null  # [front_left, front_right, rear_left, rear_right]
+  max_blind_m: 0.90
+  max_blind_seconds: 30
+motion:
+  turn_sign: null      # +1 or -1: positive must turn the chassis left.
+  max_linear_mm_s: 40
+  max_angular_mrad_s: 250
+  pregrasp_gap_m: 0.50
+  position_tolerance_m: 0.03
+  # Camera-only estimate of jaw-to-block face proximity.
+  visual_contact_tolerance_m: 0.015
+  visual_contact_frames: 3
+  max_phase_seconds: 90
+vision:
+  source: 0
+  openni_path: null
+  # Optional RGB-only cube fit when close-range depth becomes unavailable.
+  # Enable only after calibrating and validating the projected bounding boxes.
+  rgb_box_fallback: true
+  rgb_min_conf: 0.65
+  rgb_max_gap_m: 0.30
+  rgb_max_seconds: 15
+  rgb_max_error_px: 3.0

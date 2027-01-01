@@ -1,0 +1,52 @@
+# GNU Arm Embedded build for the STM32F767ZI flash image.
+PREFIX ?= arm-none-eabi-
+CC := $(PREFIX)gcc
+OBJCOPY := $(PREFIX)objcopy
+SIZE := $(PREFIX)size
+BUILD := build/gcc
+HAL := Drivers/STM32F7xx_HAL_Driver
+LWIP := Middlewares/Third_Party/LwIP
+
+CPU := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard
+CPPFLAGS := -DSTM32F767xx -DUSE_HAL_DRIVER \
+  -ICore/Inc -I$(HAL)/Inc \
+  -IDrivers/CMSIS/Device/ST/STM32F7xx/Include -IDrivers/CMSIS/Include \
+  -ILWIP/App -ILWIP/Target -I$(LWIP)/src/include -I$(LWIP)/system
+CFLAGS := $(CPU) -std=gnu11 -O2 -g3 -ffunction-sections -fdata-sections -Wall -MMD -MP
+ASFLAGS := $(CPU) -g3 -x assembler-with-cpp
+LDFLAGS := $(CPU) -TSTM32F767ZITX_FLASH.ld --specs=nano.specs --specs=nosys.specs \
+  -Wl,--gc-sections,-Map=$(BUILD)/Robocon.map
+LDLIBS := -Wl,--start-group -lc -lm -Wl,--end-group
+
+SOURCES := $(wildcard Core/Src/*.c) $(wildcard $(HAL)/Src/*.c) \
+  $(wildcard LWIP/App/*.c) $(wildcard LWIP/Target/*.c) \
+  $(wildcard $(LWIP)/src/core/*.c) $(wildcard $(LWIP)/src/core/ipv4/*.c) \
+  $(wildcard $(LWIP)/src/core/ipv6/*.c) $(LWIP)/src/netif/ethernet.c
+STARTUP := Core/Startup/startup_stm32f767zitx.s
+OBJECTS := $(addprefix $(BUILD)/,$(SOURCES:.c=.o) $(STARTUP:.s=.o))
+
+.PHONY: all clean
+all: $(BUILD)/Robocon.elf $(BUILD)/Robocon.hex $(BUILD)/Robocon.bin
+
+$(BUILD)/Robocon.elf: $(OBJECTS) STM32F767ZITX_FLASH.ld
+	$(CC) $(LDFLAGS) $(OBJECTS) $(LDLIBS) -o $@
+	$(SIZE) $@
+
+$(BUILD)/Robocon.hex: $(BUILD)/Robocon.elf
+	$(OBJCOPY) -O ihex $< $@
+
+$(BUILD)/Robocon.bin: $(BUILD)/Robocon.elf
+	$(OBJCOPY) -O binary $< $@
+
+$(BUILD)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/%.o: %.s
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(ASFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD)
+
+-include $(OBJECTS:.o=.d)

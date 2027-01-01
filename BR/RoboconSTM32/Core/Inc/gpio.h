@@ -171,16 +171,10 @@ void Error_Handler(void);
 #define Lift_1_A_GPIO_Port GPIOC
 #define Lift_1_B_Pin GPIO_PIN_9
 #define Lift_1_B_GPIO_Port GPIOC
-#define Earth_Object_Sensor_Pin GPIO_PIN_8
-#define Earth_Object_Sensor_GPIO_Port GPIOA
 #define Hoverboard_Front_TX_Pin GPIO_PIN_9
 #define Hoverboard_Front_TX_GPIO_Port GPIOA
 #define Hoverboard_Front_RX_Pin GPIO_PIN_10
 #define Hoverboard_Front_RX_GPIO_Port GPIOA
-#define Sky_Object_Sensor_Pin GPIO_PIN_11
-#define Sky_Object_Sensor_GPIO_Port GPIOA
-#define Mustika_Object_Sensor_Pin GPIO_PIN_12
-#define Mustika_Object_Sensor_GPIO_Port GPIOA
 #define Lift_2_A_Pin GPIO_PIN_10
 #define Lift_2_A_GPIO_Port GPIOC
 #define Lift_2_B_Pin GPIO_PIN_11

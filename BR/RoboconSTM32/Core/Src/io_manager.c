@@ -36,10 +36,7 @@ static const IO_Config io_config[IO_SIGNAL_COUNT] =
     [IO_LIFT2_BOTTOM]          = {GPIOF, GPIO_PIN_10, IO_INPUT},
     [IO_LIFT2_TOP]             = {GPIOF, GPIO_PIN_11, IO_INPUT},
 
-    /* Object switches PA8/PA11/PA12, normally-open to ground. */
-    [IO_EARTH_OBJECT_PRESENT]  = {GPIOA, GPIO_PIN_8, IO_INPUT},
-    [IO_SKY_OBJECT_PRESENT]    = {GPIOA, GPIO_PIN_11, IO_INPUT},
-    [IO_MUSTIKA_OBJECT_PRESENT]= {GPIOA, GPIO_PIN_12, IO_INPUT},
+    /* Object-present signals are unassigned. */
 
     /* INPUT 33-44 */
 

@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "uart_manager.h"
+#include "earth_sequence.h"
 #include "protocol.h"
 #include "io_manager.h"
 #include "encoder.h"
@@ -99,6 +100,61 @@ static uint8_t wheel_test_motion_active;
 static uint32_t wheel_test_last_motion_tick;
 static uint32_t wheel_test_sequence;
 
+static void WheelTest_SendStatus(const ip_addr_t *address, const char *message);
+
+/* Earth commands are explicit bench actions. Outputs hold the last selection
+ * after completion. STOP or a lost heartbeat de-energizes all four coils. */
+static Earth_Sequence earth_sequence;
+static uint32_t earth_last_heartbeat_ms;
+static uint8_t camera_pwm_started;
+#define EARTH_HEARTBEAT_MS 1000U
+#define EARTH_COILS (Earth_GRIP_Coil_A_Pin | Earth_GRIP_Coil_B_Pin | \
+                     Earth_LIFT_Coil_A_Pin | Earth_LIFT_Coil_B_Pin)
+
+static void Earth_SetOutputs(uint8_t mask)
+{
+  /* Break before make. Never energize opposing coils together. */
+  HAL_GPIO_WritePin(GPIOE, EARTH_COILS, GPIO_PIN_RESET);
+  if (mask != 0U) HAL_GPIO_WritePin(GPIOE, mask, GPIO_PIN_SET);
+}
+
+static void Earth_Abort(void)
+{
+  Earth_SetOutputs(0U);
+  Earth_SequenceAbort(&earth_sequence);
+}
+
+static void Earth_SendStatus(const ip_addr_t *address)
+{
+  const char *op = earth_sequence.operation == EARTH_PICK ? "PICK" :
+                   earth_sequence.operation == EARTH_PLACE ? "PLACE" :
+                   earth_sequence.operation == EARTH_PREP ? "PREP" :
+                   earth_sequence.operation == EARTH_GRAB ? "GRAB" : "IDLE";
+  char status[48];
+  (void)snprintf(status, sizeof(status), "EARTH_%s:%s:%u",
+                 earth_sequence.busy ? "BUSY" :
+                 earth_sequence.operation == EARTH_IDLE ? "IDLE" : "DONE",
+                 op, (unsigned)earth_sequence.step);
+  WheelTest_SendStatus(address, status);
+}
+
+static void Earth_Task(void)
+{
+  uint32_t now = HAL_GetTick();
+  uint8_t result;
+  if (!earth_sequence.busy) return;
+  if ((uint32_t)(now - earth_last_heartbeat_ms) >= EARTH_HEARTBEAT_MS) {
+    Earth_Abort();
+    WheelTest_SendStatus(&wheel_test_status_address, "EARTH_ABORTED:TIMEOUT");
+    return;
+  }
+  result = Earth_SequenceTick(&earth_sequence, now);
+  if (result == 1U)
+    Earth_SetOutputs(Earth_SequenceMask(earth_sequence.operation, earth_sequence.step));
+  else if (result == 2U)
+    Earth_SendStatus(&wheel_test_status_address);
+}
+
 static void WheelTest_SendStatus(const ip_addr_t *address, const char *message)
 {
   struct pbuf *packet;
@@ -112,10 +168,19 @@ static void WheelTest_SendStatus(const ip_addr_t *address, const char *message)
   pbuf_free(packet);
 }
 
+static void WheelTest_DriveStop(const ip_addr_t *address)
+{
+  HAL_StatusTypeDef result = UART_Manager_SendMotion(0, 0);
+  wheel_test_motion_active = 0U;
+  HAL_GPIO_WritePin(Status_LED_1_GPIO_Port, Status_LED_1_Pin, GPIO_PIN_RESET);
+  WheelTest_SendStatus(address, result == HAL_OK ? "DRIVE_STOP_APPLIED" : "FAULT:UART_TX");
+}
+
 static void WheelTest_Stop(const ip_addr_t *address)
 {
   (void)UART_Manager_SendMotion(0, 0);
   wheel_test_motion_active = 0U;
+  Earth_Abort();
   HAL_GPIO_WritePin(Status_LED_1_GPIO_Port, Status_LED_1_Pin, GPIO_PIN_RESET);
   WheelTest_SendStatus(address, "STOP_APPLIED");
 }
@@ -143,9 +208,6 @@ static void WheelTest_SendSensors(const ip_addr_t *address)
     IO_MUSTIKA_LIFT_HOME, IO_MUSTIKA_LIFT_EXTEND,
     IO_LIFT1_BOTTOM, IO_LIFT1_TOP, IO_LIFT2_BOTTOM, IO_LIFT2_TOP
   };
-  static const IO_Signal object_inputs[] = {
-    IO_EARTH_OBJECT_PRESENT, IO_SKY_OBJECT_PRESENT, IO_MUSTIKA_OBJECT_PRESENT
-  };
   static const IO_Signal safety_inputs[] = {
     IO_ESTOP_FEEDBACK1, IO_ESTOP_FEEDBACK2, IO_SAFETY_FEEDBACK
   };
@@ -154,7 +216,7 @@ static void WheelTest_SendSensors(const ip_addr_t *address)
   int16_t yaw_rate = 0;
   uint8_t yaw_valid, gyro_valid;
   uint8_t range_valid;
-  uint16_t limit_raw, object_raw;
+  uint16_t limit_raw;
   uint16_t safety_raw;
   char response[220];
 
@@ -168,17 +230,15 @@ static void WheelTest_SendSensors(const ip_addr_t *address)
   range_valid = HCSR04_GetLatestSample(&range_cm, HAL_GetTick(), 300U);
   limit_raw = WheelTest_RawMask(limit_inputs,
                                 sizeof(limit_inputs) / sizeof(limit_inputs[0]));
-  object_raw = WheelTest_RawMask(object_inputs,
-                                sizeof(object_inputs) / sizeof(object_inputs[0]));
   safety_raw = WheelTest_RawMask(safety_inputs,
                                  sizeof(safety_inputs) / sizeof(safety_inputs[0]));
 
   (void)snprintf(response, sizeof(response),
-      "SENSORS:ENC=%ld,%ld,%ld,%ld;YAW=%u,%u;GYRO=%d,%u;RANGE=%u,%u;LIMIT_RAW=%04X;OBJECT_RAW=%X;ESTOP_RAW=%X",
+      "SENSORS:ENC=%ld,%ld,%ld,%ld;YAW=%u,%u;GYRO=%d,%u;RANGE=%u,%u;LIMIT_RAW=%04X;OBJECT_RAW=NA;ESTOP_RAW=%X",
       (long)enc[0], (long)enc[1], (long)enc[2], (long)enc[3],
       (unsigned)yaw, (unsigned)yaw_valid, (int)yaw_rate, (unsigned)gyro_valid,
       (unsigned)range_cm, (unsigned)range_valid, (unsigned)limit_raw,
-      (unsigned)object_raw, (unsigned)safety_raw);
+      (unsigned)safety_raw);
   WheelTest_SendStatus(address, response);
 }
 
@@ -218,6 +278,64 @@ static void WheelTest_Receive(void *argument, struct udp_pcb *pcb,
     return;
   }
 
+  /* Explicit camera command only. Pulse width must be calibrated on the robot. */
+  if (length == 11U &&
+      pbuf_copy_partial(packet, data, length, 0U) == length &&
+      memcmp(data, "CAM_US:", 7U) == 0) {
+    uint16_t pulse = 0U;
+    unsigned i;
+    for (i = 7U; i < 11U && data[i] >= '0' && data[i] <= '9'; ++i)
+      pulse = (uint16_t)(pulse * 10U + data[i] - '0');
+    if (i == 11U && pulse >= 1000U && pulse <= 2000U && !wheel_test_motion_active) {
+      if (!camera_pwm_started) {
+        MX_TIM12_Init();
+        __HAL_TIM_SET_COMPARE(&htim12, TIM_CHANNEL_2, pulse);
+        if (HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_2) == HAL_OK)
+          camera_pwm_started = 1U;
+      } else {
+        __HAL_TIM_SET_COMPARE(&htim12, TIM_CHANNEL_2, pulse);
+      }
+      WheelTest_SendStatus(address, camera_pwm_started ? "CAM_APPLIED" : "CAM_FAULT");
+    } else WheelTest_SendStatus(address, "CAM_REJECTED");
+    pbuf_free(packet);
+    return;
+  }
+
+  if ((length == 10U) &&
+      pbuf_copy_partial(packet, data, length, 0U) == length &&
+      memcmp(data, "DRIVE_STOP", 10U) == 0) {
+    WheelTest_DriveStop(address);
+    pbuf_free(packet);
+    return;
+  }
+
+  if ((length == 12U || length == 10U || length == 11U) &&
+      pbuf_copy_partial(packet, data, length, 0U) == length)
+  {
+    Earth_Operation op = EARTH_IDLE;
+    if (length == 12U && memcmp(data, "EARTH_STATUS", 12U) == 0) {
+      earth_last_heartbeat_ms = HAL_GetTick();
+      Earth_SendStatus(address);
+      pbuf_free(packet);
+      return;
+    }
+    if (length == 10U && memcmp(data, "EARTH_PICK", 10U) == 0) op = EARTH_PICK;
+    if (length == 11U && memcmp(data, "EARTH_PLACE", 11U) == 0) op = EARTH_PLACE;
+    if (length == 10U && memcmp(data, "EARTH_PREP", 10U) == 0) op = EARTH_PREP;
+    if (length == 10U && memcmp(data, "EARTH_GRAB", 10U) == 0) op = EARTH_GRAB;
+    if (op != EARTH_IDLE) {
+      if (wheel_test_motion_active || !Earth_SequenceStart(&earth_sequence, op, HAL_GetTick()))
+        WheelTest_SendStatus(address, "EARTH_REJECTED:BUSY");
+      else {
+        earth_last_heartbeat_ms = HAL_GetTick();
+        Earth_SetOutputs(Earth_SequenceMask(op, 0U));
+        Earth_SendStatus(address);
+      }
+      pbuf_free(packet);
+      return;
+    }
+  }
+
   if ((length != 8U) ||
       (pbuf_copy_partial(packet, data, 8U, 0U) != 8U) ||
       (Protocol_ParseMotion(data, 8U, &motion) == 0U) ||
@@ -236,6 +354,12 @@ static void WheelTest_Receive(void *argument, struct udp_pcb *pcb,
   if ((motion.linear_mm_s == 0) && (motion.angular_mrad_s == 0))
   {
     WheelTest_Stop(address);
+    pbuf_free(packet);
+    return;
+  }
+
+  if (earth_sequence.busy) {
+    WheelTest_SendStatus(address, "BENCH_REJECTED:EARTH_BUSY");
     pbuf_free(packet);
     return;
   }
@@ -312,10 +436,11 @@ int main(void)
     Encoder_Update();
     HCSR04_Task();
     BNO08x_Task();
+    Earth_Task();
     if ((wheel_test_motion_active != 0U) &&
         ((uint32_t)(HAL_GetTick() - wheel_test_last_motion_tick) >=
          WHEEL_TEST_TIMEOUT_MS))
-      WheelTest_Stop(&wheel_test_status_address);
+      WheelTest_DriveStop(&wheel_test_status_address);
     HAL_Delay(1U);
   }
 }
@@ -850,11 +975,6 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
   GPIO_InitStruct.Pin = Safety_Feedback_Pin;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-  /* NO object switches close to GND when a piece is held; open = no piece. */
-  GPIO_InitStruct.Pin = Earth_Object_Sensor_Pin | Sky_Object_Sensor_Pin |
-                        Mustika_Object_Sensor_Pin;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
   GPIO_InitStruct.Pin = Hoverboard_Front_Fault_Pin |
                         Hoverboard_Rear_Fault_Pin;
