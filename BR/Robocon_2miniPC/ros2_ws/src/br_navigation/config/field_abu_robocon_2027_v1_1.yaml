@@ -1,0 +1,37 @@
+# Official ABU Robocon 2027 Appendix V1.1 geometry.
+# Field origin: geometric center of the 11 m square; x right, y up in plan view.
+# These are field dimensions, NOT surveyed SLAM map-frame waypoints.
+br_field:
+  ros__parameters:
+    source: "ABU Robocon 2027 Appendix V1.1, October 2026"
+    team_color: RED
+    br_start_region: red_ground_area
+    br_start_relative_to_tr: right
+    auxiliary_wheel_count: 6
+    auxiliary_wheels_passive: true
+    field_length_m: 11.0
+    field_width_m: 11.0
+    l1_length_m: 6.0
+    l1_width_m: 6.0
+    l1_height_m: 0.6
+    l2_length_m: 3.0
+    l2_width_m: 3.0
+    l2_height_above_l1_m: 0.3
+    ramp_length_m: 3.5
+    transfer_area_length_m: 1.0
+    transfer_area_width_m: 1.0
+    building_spot_length_m: 0.5
+    building_spot_width_m: 0.5
+    earth_block_edge_m: 0.35
+    sky_block_edge_m: 0.2
+    mustika_diameter_m: 0.21
+    mustika_pillar_height_m: 0.5
+    central_pillar_height_m: 0.8
+    # User measurement; effective rolling radius must be calibrated under load.
+    drive_wheel_diameter_m: 0.16
+    drive_wheel_radius_nominal_m: 0.08
+    # Unknown from rulebook; set only from robot measurement.
+    wheel_track_m: 0.0
+    wheelbase_m: 0.0
+    map_frame: map
+    waypoints_source: "survey required; see waypoints.yaml"

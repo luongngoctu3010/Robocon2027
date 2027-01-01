@@ -1,0 +1,32 @@
+# Python generated files
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Trained model weights are supplied per robot and kept out of source control.
+*.pt
+
+# Retained legacy duplicate; the full mission uses br_robot/br_vision only.
+br_vision_v3/
+
+# ROS 2 / colcon generated workspace output
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Compiled OpenNI helper (rebuilt by build_depth_dump.sh)
+br_robot/br_vision/depth_dump
+br_vision_v3/br_vision/depth_dump
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local RL environment, logs, and learned navigation artifacts
+.venv-rl/
+br_robot/ai_local/rl/runs/
+br_robot/ai_local/rl/logs/

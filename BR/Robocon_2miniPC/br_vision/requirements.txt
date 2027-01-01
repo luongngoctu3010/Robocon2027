@@ -1,0 +1,6 @@
+opencv-python
+numpy
+pyyaml
+ultralytics
+onnxruntime
+openni

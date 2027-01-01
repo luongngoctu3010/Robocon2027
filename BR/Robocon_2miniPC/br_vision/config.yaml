@@ -1,0 +1,87 @@
+# =========================================================================
+# BR Vision v4.0 - Cau hinh (khong ROS 2, Astra Pro OpenNI2 + UDP -> STM32)
+# =========================================================================
+
+# --- Model YOLO (ho tro ca .onnx lan .pt; uu tien .onnx cho CPU MiniPC) ---
+# Chep earth_blocks.onnx/.pt va sky_cube.onnx/.pt vao cung thu muc nay.
+models:
+  earth: earth_blocks.onnx   # tu dong fallback sang earth_blocks.pt neu thieu .onnx
+  sky: sky_cube.onnx         # tu dong fallback sang sky_cube.pt neu thieu .onnx
+
+weights: earth_blocks.onnx   # du phong tuong thich ban v3.1
+imgsz: 640                   # model moi train o 640 (co the giam 416 neu CPU yeu)
+conf: 0.45
+device: auto                 # auto = GPU NVIDIA neu co, khong thi CPU. Co the ghi: cpu | 0
+half: true                   # FP16 (chi co tac dung khi chay GPU voi .pt)
+max_det: 10
+roi: null                    # [x, y, w, h] pixel de gioi han vung YOLO, hoac null = toan anh
+
+# --- OpenNI2 (Astra Pro depth) -------------------------------------------
+# Thu muc chua OpenNI2.dll va thu muc con OpenNI2\Drivers. De null = tu dong tim.
+openni_path: null
+
+# --- Camera intrinsics cua ANH MAU (Astra Pro 640x480) -------------------
+intrinsics:
+  width: 640
+  height: 480
+  fx: 550.0
+  fy: 550.0
+  cx: 320.0
+  cy: 240.0
+
+# --- Vi tri camera tren robot (m / do), he robot: x truoc, y trai, z len -
+mount:
+  x: 0.0
+  y: 0.0
+  z: 0.0
+  roll: 0.0
+  pitch: 0.0
+  yaw: 0.0
+
+# --- Khoi hop 3D (ve hinh lap phuong + tinh yaw + tam khoi) --------------
+draw_cube: true
+block_size_m: [0.35, 0.35, 0.35]   # kich thuoc mac dinh [rong, sau, cao] (m)
+block_sizes_m:                     # kich thuoc rieng tung loai (do bang thuoc tren vat that)
+  earth: [0.35, 0.35, 0.35]
+  sky: [0.35, 0.35, 0.35]
+
+red_hsv:                           # loc pixel mau DO trong khung khoi de lay depth be mat
+  sat_min: 140
+  val_min: 60
+
+blue_hsv:                          # loc pixel mau XANH DUONG trong khung khoi (earth_blue)
+  h_min: 100
+  h_max: 135
+  sat_min: 100
+  val_min: 40
+
+depth_shift_px: [0, 0]             # [dx, dy] bu lech giua anh mau va depth (pixel)
+
+# --- Bo loc theo thoi gian (cho YOLO block) ------------------------------
+tracker:
+  lock_frames: 5                   # so khung lien tiep de LOCK muc tieu
+  max_miss: 8
+  gate_px: 80
+  alpha: 0.4
+  hold_frames: 3
+  jump_m: 0.25
+
+# --- O dat mau xanh la (Building Spot) bang OpenCV HSV + Depth -----------
+# Neu co file hsv_green.json (luu tu tune_hsv.py), chuong trinh tu dong uu tien file do!
+green_slot:
+  hsv_lower: [35, 80, 50]
+  hsv_upper: [85, 255, 255]
+  roi_y_min: 0.35                  # chi quet phan san tu 35% chieu cao anh tro xuong
+  min_area_px: 1500                # bo nhieu cham nho
+  min_solidity: 0.72               # dien tich / bao loi >= 0.72 (loc mang vuong/hinh thang dac)
+  center_zone_ratio: 0.18          # vung giua khung (+-18% be rong) de bao in_center=True
+  arm_offset_m: 0.0                # bu khoang cach tay gap (m) neu muon tru san vao x_place
+  lock_frames: 5                   # so khung lien tiep co depth on dinh -> LOCK o xanh
+  alpha: 0.4
+  jump_m: 0.25
+
+# --- Uoc luong khoang cach KHONG can depth (chi dung khi test webcam thuong) ---
+# size_distance:
+#   real_height_m: 0.35
+#   focal_px: 800.0
+#   calib_width: 640

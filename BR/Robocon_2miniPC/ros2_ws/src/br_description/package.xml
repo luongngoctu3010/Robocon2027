@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>br_description</name>
+  <version>0.1.0</version>
+  <description>Calibration-gated robot_state_publisher entry point for the BR robot model.</description>
+  <maintainer email="codientu@example.invalid">BR Robotics Team</maintainer>
+  <license>Proprietary</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
