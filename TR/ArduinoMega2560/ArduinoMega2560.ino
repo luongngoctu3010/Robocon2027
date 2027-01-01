@@ -80,10 +80,10 @@
 // =====================================================
 // ENCODER PIN
 //
-// M1: A = D2,  B = D38
-// M2: A = D3,  B = D39
-// M3: A = D20, B = D40
-// M4: A = D21, B = D41
+// M1: A = D2,  B = D4
+// M2: A = D3,  B = D13
+// M3: A = D18, B = D31
+// M4: A = D19, B = D33
 //
 // Mega 2560:
 // D2, D3, D20, D21 ho tro external interrupt.
@@ -91,24 +91,24 @@
 // =====================================================
 
 #define M1_ENC_A 2
-#define M1_ENC_B 38
+#define M1_ENC_B 4
 
 #define M2_ENC_A 3
-#define M2_ENC_B 39
+#define M2_ENC_B 13
 
-#define M3_ENC_A 20
-#define M3_ENC_B 40
+#define M3_ENC_A 18
+#define M3_ENC_B 31
 
-#define M4_ENC_A 21
-#define M4_ENC_B 41
+#define M4_ENC_A 19
+#define M4_ENC_B 33
 
 // Three double-coil 5/2 valves. Each pair is one valve:
-// D30/D31 = valve 1 (cylinder 1), D32/D33 = valve 2 (cylinder 2),
-// D34/D35 = valve 3 (cylinder 3). Coil A retracts (thu); coil B releases (nha).
+// D34/D35 = valve 1, D36/D37 = valve 2,
+// D38/D39 = valve 3. Pairing follows VALVE1..VALVE6 on the PCB; verify coil polarity.
 const uint8_t VALVE_COIL_PINS[3][2] = {
-    {30, 31},
-    {32, 33},
-    {34, 35}
+    {34, 35},
+    {36, 37},
+    {38, 39}
 };
 const uint8_t VALVE_ACTIVE_LEVEL = HIGH;
 const uint8_t VALVE_INACTIVE_LEVEL = LOW;
@@ -1052,8 +1052,8 @@ void setup()
 
     // UART1
     // D18 = TX1 (not connected to ESP32)
-    // D19 = RX1 (from ESP32 GPIO17)
-    Serial1.begin(115200);
+    // D17 = RX2 (from ESP32 GPIO17, PCB net ESP-TX)
+    Serial2.begin(115200);
 
     // All pneumatic coils remain de-energized at boot.
     initializeValves();
@@ -1176,7 +1176,7 @@ void setup()
     Serial.println("M3 A=D20 B=D40");
     Serial.println("M4 A=D21 B=D41");
 
-    Serial.println("Valve coils: cyl1 D30(A)/D31(B), cyl2 D32(A)/D33(B), cyl3 D34(A)/D35(B)");
+    Serial.println("Valve coils: valve1 D34(A)/D35(B), valve2 D36(A)/D37(B), valve3 D38(A)/D39(B)");
     Serial.println("PS2 button masks: 1/2, 8/16, 64/128 (thu/nha)");
     Serial.println("Valve outputs latch and hold state until opposite command.");
 
@@ -1200,12 +1200,12 @@ void setup()
 void loop()
 {
     // =================================================
-    // UART1 RECEIVE
+    // UART2 RECEIVE
     // =================================================
 
-    while (Serial1.available())
+    while (Serial2.available())
     {
-        char c = Serial1.read();
+        char c = Serial2.read();
 
         // END PACKET
         if (c == '\n')

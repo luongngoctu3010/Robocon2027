@@ -1,1 +1,0 @@
-"""BR localization launch package."""
