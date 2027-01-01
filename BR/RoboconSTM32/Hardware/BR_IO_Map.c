@@ -92,7 +92,7 @@ const BR_IO_PinRecord BR_IO_PinMap[] = {
     {"Stepper 2 STEP", 'E', 7, BR_IO_CONFIRMED, "Lift/TB6600 / OUTPUT", "Workbook row 82; .ioc=GPIO_Output; physical harness and electrical levels unverified."},
     {"Stepper 2 DIR", 'E', 8, BR_IO_CONFIRMED, "Lift/TB6600 / OUTPUT", "Workbook row 83; .ioc=GPIO_Output; physical harness and electrical levels unverified."},
     {"Stepper 2 ENA", 'E', 9, BR_IO_CONFIRMED, "Lift/TB6600 / OUTPUT", "Workbook row 84; .ioc=GPIO_Output; physical harness and electrical levels unverified."},
-    {"Sky Flip PWM", 'X', 0, BR_IO_UNASSIGNED, "Workbook inventory / unused", "Legacy candidate PE13; unallocated in the active firmware and Robocon.ioc."},
+    {"BNO08x Reset", 'E', 13, BR_IO_CONFIRMED, "IMU / OUTPUT", "EasyEDA IMU_RST; released high at boot. Former Sky Flip PWM candidate."},
     {"Sky Flip IN1", 'X', 0, BR_IO_UNASSIGNED, "Workbook inventory / unused", "Legacy candidate PD0; unallocated in the active firmware and Robocon.ioc."},
     {"Sky Flip IN2", 'X', 0, BR_IO_UNASSIGNED, "Workbook inventory / unused", "Legacy candidate PD1; unallocated in the active firmware and Robocon.ioc."},
     {"MG995 PWM", 'B', 15, BR_IO_CONFIRMED, "Camera / OUTPUT", "Workbook row 88; .ioc=S_TIM12_CH2; physical harness and electrical levels unverified."},

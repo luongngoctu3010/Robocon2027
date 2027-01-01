@@ -51,7 +51,7 @@ int main(void)
         }
     }
     assert(confirmed + proposed + conflicts + unassigned == 105U);
-    assert(unassigned == 35U); /* legacy workbook signals with no active allocation */
+    assert(unassigned == 34U); /* legacy workbook signals with no active allocation */
     assert(conflicts == 0U);
     assert(!conflict_pc14 && !conflict_pc15 && !conflict_pa0);
     assert(proposed == 0U);

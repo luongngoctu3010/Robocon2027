@@ -50,6 +50,8 @@ Xây dựng một hệ thống robot có khả năng:
 
 # 02. SYSTEM OVERVIEW
 
+Pin assignments follow the [EasyEDA source files](hardware/easyeda/) and the [pin mapping record](BR/RoboconSTM32/Documentation/EASYEDA_PIN_MAPPING.md). Run `python3 hardware/easyeda/check_sources.py` to compare the schematic and PCB nets.
+
 ```mermaid
 flowchart TB
     ROOT["ABU ROBOCON 2027"]
@@ -460,7 +462,7 @@ LX,LY,RX,RY,BUTTONS
 
 Source:
 
-`TR/ESP32/ESP32.ino`
+`TR/TR_ESP32/TR_ESP32.ino`
 
 ESP32 đảm nhiệm:
 
@@ -479,13 +481,13 @@ UART configuration:
 | Baud rate | 115200 |
 | TX | GPIO17 |
 | RX | GPIO16 |
-| Mega RX | D19 / RX1 |
+| Mega RX | D17 / RX2 |
 
 ## 5.6. Arduino Mega 2560
 
 Source:
 
-`TR/Arduinomega2560/Arduinomega2560.ino`
+`TR/ArduinoMega2560/ArduinoMega2560.ino`
 
 ### Motor Driver Pin Mapping
 
@@ -500,10 +502,10 @@ Source:
 
 | Motor | Encoder A | Encoder B |
 |---|---:|---:|
-| M1 | D2 | D38 |
-| M2 | D3 | D39 |
-| M3 | D20 | D40 |
-| M4 | D21 | D41 |
+| M1 | D2 | D4 |
+| M2 | D3 | D13 |
+| M3 | D18 | D31 |
+| M4 | D19 | D33 |
 
 ### Mecanum Drive
 
@@ -570,9 +572,9 @@ TR sử dụng ba van điện từ 5/2 hai cuộn:
 
 | Mechanism | Coil A | Coil B |
 |---|---:|---:|
-| Upper | D30 | D31 |
-| Middle | D32 | D33 |
-| Lower | D34 | D35 |
+| Upper | D34 | D35 |
+| Middle | D36 | D37 |
+| Lower | D38 | D39 |
 
 Button masks:
 

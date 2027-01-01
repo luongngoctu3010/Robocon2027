@@ -86,7 +86,7 @@
 // M4: A = D19, B = D33
 //
 // Mega 2560:
-// D2, D3, D20, D21 ho tro external interrupt.
+// D2, D3, D18, D19 ho tro external interrupt.
 //
 // =====================================================
 
@@ -1050,8 +1050,7 @@ void setup()
     // USB SERIAL
     Serial.begin(115200);
 
-    // UART1
-    // D18 = TX1 (not connected to ESP32)
+    // UART2; D18 and D19 are encoder inputs.
     // D17 = RX2 (from ESP32 GPIO17, PCB net ESP-TX)
     Serial2.begin(115200);
 
@@ -1171,10 +1170,10 @@ void setup()
     Serial.println();
 
     Serial.println("Encoder pins:");
-    Serial.println("M1 A=D2  B=D38");
-    Serial.println("M2 A=D3  B=D39");
-    Serial.println("M3 A=D20 B=D40");
-    Serial.println("M4 A=D21 B=D41");
+    Serial.println("M1 A=D2  B=D4");
+    Serial.println("M2 A=D3  B=D13");
+    Serial.println("M3 A=D18 B=D31");
+    Serial.println("M4 A=D19 B=D33");
 
     Serial.println("Valve coils: valve1 D34(A)/D35(B), valve2 D36(A)/D37(B), valve3 D38(A)/D39(B)");
     Serial.println("PS2 button masks: 1/2, 8/16, 64/128 (thu/nha)");

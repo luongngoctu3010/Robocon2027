@@ -9,3 +9,4 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 python3 "$root/Tests/check_pin_map_sources.py"
 "$tmpdir/io_map_test"
 python3 "$root/Tests/check_pin_map_sources.py"
+python3 "$root/Tests/check_easyeda_pins.py"

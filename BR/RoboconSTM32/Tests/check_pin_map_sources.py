@@ -17,8 +17,8 @@ rows = re.findall(
 assert len(rows) == 105, f"expected 105 inventory rows, got {len(rows)}"
 active_rows = [r for r in rows if r[3] == "BR_IO_CONFIRMED"]
 unassigned_rows = [r for r in rows if r[3] == "BR_IO_UNASSIGNED"]
-assert len(active_rows) == 70, f"expected 70 active allocations, got {len(active_rows)}"
-assert len(unassigned_rows) == 35, f"expected 35 unallocated legacy signals, got {len(unassigned_rows)}"
+assert len(active_rows) == 71, f"expected 71 active allocations, got {len(active_rows)}"
+assert len(unassigned_rows) == 34, f"expected 34 unallocated legacy signals, got {len(unassigned_rows)}"
 assert all(r[1] == "X" and r[2] == "0" for r in unassigned_rows)
 
 # CubeMX stores oscillator-capable pins with suffixes (e.g. PC14/OSC32_IN).
@@ -95,4 +95,4 @@ for name, port, pin, direction in re.findall(
     if macro is not None:
         assert macros.get(macro) == (port, pin), (name, macro, macros.get(macro), (port, pin))
 
-print("Pin source audit: 70 active pins match CubeMX; 35 legacy signals are unallocated")
+print("Pin source audit: 71 active pins match CubeMX; 34 legacy signals are unallocated")

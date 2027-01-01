@@ -158,6 +158,8 @@ void Error_Handler(void);
 #define Hoverboard_Front_RX_GPIO_Port GPIOA
 #define Buzzer_Pin GPIO_PIN_4
 #define Buzzer_GPIO_Port GPIOD
+#define BNO08X_RST_Pin GPIO_PIN_13
+#define BNO08X_RST_GPIO_Port GPIOE
 #define BNO08X_INT_Pin GPIO_PIN_10
 #define BNO08X_INT_GPIO_Port GPIOG
 #define Earth_GRIP_Coil_A_Pin GPIO_PIN_0

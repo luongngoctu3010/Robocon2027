@@ -773,6 +773,9 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOG_CLK_ENABLE();
 
+  /* Release the BNO08x active-low reset on the PCB IMU_RST net. */
+  HAL_GPIO_WritePin(BNO08X_RST_GPIO_Port, BNO08X_RST_Pin, GPIO_PIN_SET);
+
   /* Put every used GPIO output in its safe inactive state before enabling it. */
   HAL_GPIO_WritePin(GPIOE,
                     Earth_GRIP_Coil_A_Pin | Earth_GRIP_Coil_B_Pin |
@@ -808,6 +811,9 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pin = Mustika_LIFT_Coil_A_Pin | Mustika_LIFT_Coil_B_Pin |
                         Buzzer_Pin;
   HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = BNO08X_RST_Pin;
+  HAL_GPIO_Init(BNO08X_RST_GPIO_Port, &GPIO_InitStruct);
 
   /* Two TB6600 STEP/DIR/ENA groups. */
   GPIO_InitStruct.Pin = STEP1_Pin | DIR1_Pin | ENA1_Pin |
